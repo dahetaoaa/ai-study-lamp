@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from uuid import uuid4
@@ -18,7 +19,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from app.vision.freeform_ink_gate import prepare_freeform_answer_blocks
+from app.vision.freeform_ink_gate import prepare_freeform_answer_blocks, visual_span_x
 
 QNUM_RE = re.compile(
     r"^\s*(?:[\(（]?(\d{1,3})[\)）]|[第](\d{1,3})[题小题]|(\d{1,3})\s*[.．、,，])\s*(.*)$"
@@ -46,7 +47,10 @@ FOOTER_RE = re.compile(
 PAIRED_BRACKET_RE = re.compile(r"[（(]\s*([A-Ha-h]?)\s*[）)]")
 OPEN_BRACKET_END_RE = re.compile(r"[（(]\s*$")
 STRAY_PAREN_SYM_RE = re.compile(r"^(?:[）)]|\\rightarrow|\\to|→|\s)*$")
-GREEK_NOISE_RE = re.compile(r"^\\(?:alpha|beta|gamma|theta|circ|emptyset)$")
+GREEK_NOISE_RE = re.compile(r"^\\(?:alpha|beta|gamma|theta|pi|circ|emptyset)$")
+_SOLO_PUNCT_MATH_RE = re.compile(r"^\$\s*([?？!！.,，。:：;；])\s*\$$")
+_TRAILING_NOISE_BRACKET_RE = re.compile(r"[（(]\s*\$\s*[^$=<>]{1,6}\s*\$\s*[）)]\s*$")
+_TRAILING_HW_DOLLAR_RE = re.compile(r"\s*\$\s*([A-Ha-h])\s*\$\s*$")
 ENG_LETTER_RE = re.compile(r"[A-Za-z]{3,}")
 MATH_HINT_RE = re.compile(
     r"[=+\-×÷<>≤≥√△∠⊥∥⊙π]|\\[a-zA-Z]+|\^|_|\b(?:sin|cos|tan|x|y)\b"
@@ -58,6 +62,16 @@ CHOICE_STEM_HINT_RE = re.compile(
 )
 OPT_MARKER_RE = re.compile(r"(?:^|\s)([A-F])\s*[.．、\)）]\s*")
 OPT_LOOSE_LINE_RE = re.compile(r"^\s*([A-F])\s+(?=[A-Za-z一-鿿$])")
+_CJK_CHAR_RE = re.compile(r"[一-鿿]")
+_FILL_PUNCT_ONLY_RE = re.compile(r"^[.,，。;；:：!！?？、)）]+$")
+_SOLUTION_STEM_END_RE = re.compile(r"(?:[。.?？!！]|[\(（]\s*\d+\s*分\s*[\)）])\s*$")
+_SOLUTION_SCORE_TAG_RE = re.compile(r"[\(（]\s*\d+\s*分\s*[\)）]")
+_SOLUTION_STEP_START_RE = re.compile(
+    r"^\s*(?:解\s*[:：]|证明\s*[:：]|答\s*[:：]|原式\s*=|∵|∴|\\because|\\therefore|由题意|设\s+|令\s+)"
+)
+_SOLUTION_STEM_CONT_RE = re.compile(
+    r"(?:求|证明|计算|判断|说明|多少|何值|取值范围|解析式|坐标|面积|周长|长度|度数|大小|是否|下列|如图|已知|若|当|则|^\s*[\(（]\s*[1-9]\s*[\)）])"
+)
 
 LOC_LINE_RE = re.compile(
     r"^(.*?)<\|LOC_(\d+)\|><\|LOC_(\d+)\|><\|LOC_(\d+)\|><\|LOC_(\d+)\|>"
@@ -67,8 +81,10 @@ LOC_LINE_RE = re.compile(
 
 def _strip_ocr_tags(text: str) -> str:
     s = re.sub(r"<\|[^>]+?\|>", "", text or "")
-    s = s.replace("\\(", "$").replace("\\)", "$").replace("\\[", "$$").replace("\\]", "$$")
-    return s.strip()
+    if "&" in s:
+        s = html.unescape(s)
+    s = s.replace("\\(", "$").replace("\\)", "$").replace("\\[", "$$").replace("\\]", "$$").strip()
+    return _SOLO_PUNCT_MATH_RE.sub(r"\1", s)
 
 
 def _infer_subject(texts: list[str]) -> str:
@@ -170,41 +186,26 @@ def detect_figure_regions(gray: np.ndarray) -> list[list[int]]:
 
 
 def _parse_paddle_vl_blocks(raw_text: str, page_w: int, page_h: int) -> list[dict]:
-    """解析 PaddleOCR-VL-1.5 Spotting 四点坐标行（保留原 polygon 与 raw_text）、JSON 或 grounding 块。"""
+    """解析 PaddleOCR-VL-1.5 Spotting 四点坐标行（保留原 polygon 与 raw_text）或 JSON 块。"""
     blocks = []
-
     for raw_ln in raw_text.splitlines():
         raw_ln = raw_ln.strip()
         if not raw_ln:
             continue
         m_loc = LOC_LINE_RE.match(raw_ln)
-        if m_loc:
-            raw_part = m_loc.group(1).strip()
-            txt = _strip_ocr_tags(raw_part)
-            txt_clean_footer = txt.replace("\\_", "_")
-            if not txt or FOOTER_RE.search(txt_clean_footer):
-                continue
-            coords = [int(m_loc.group(i)) for i in range(2, 10)]
-            poly = [
-                [coords[0] * page_w / 1000.0, coords[1] * page_h / 1000.0],
-                [coords[2] * page_w / 1000.0, coords[3] * page_h / 1000.0],
-                [coords[4] * page_w / 1000.0, coords[5] * page_h / 1000.0],
-                [coords[6] * page_w / 1000.0, coords[7] * page_h / 1000.0],
-            ]
-            xs = [p[0] for p in poly]
-            ys = [p[1] for p in poly]
-            bx1, by1 = int(round(min(xs))), int(round(min(ys)))
-            bx2, by2 = int(round(max(xs))), int(round(max(ys)))
-            if bx2 > bx1 and by2 > by1:
-                blocks.append(
-                    {
-                        "label": "line",
-                        "box": [bx1, by1, bx2, by2],
-                        "poly": poly,
-                        "text": txt,
-                        "raw_text": raw_part,
-                    }
-                )
+        if not m_loc:
+            continue
+        raw_part = m_loc.group(1).strip()
+        txt = _strip_ocr_tags(raw_part)
+        if not txt or FOOTER_RE.search(txt.replace("\\_", "_")):
+            continue
+        coords = [int(m_loc.group(i)) for i in range(2, 10)]
+        poly = [[coords[k] * page_w / 1000.0, coords[k + 1] * page_h / 1000.0] for k in range(0, 8, 2)]
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        bx1, by1, bx2, by2 = int(round(min(xs))), int(round(min(ys))), int(round(max(xs))), int(round(max(ys)))
+        if bx2 > bx1 and by2 > by1:
+            blocks.append({"label": "line", "box": [bx1, by1, bx2, by2], "poly": poly, "text": txt, "raw_text": raw_part})
     if blocks:
         return blocks
 
@@ -221,29 +222,6 @@ def _parse_paddle_vl_blocks(raw_text: str, page_w: int, page_h: int) -> list[dic
                 return items
         except json.JSONDecodeError:
             pass
-
-    pattern = re.compile(
-        r"(?:<\|ref\|>(.*?)<\|/ref\|>)?\s*<\|det\|>\s*\[\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]\s*\]\s*<\|/det\|>\s*(.*?)(?=(?:<\|ref\|>|<\|det\|>|$))",
-        re.DOTALL,
-    )
-    for m in pattern.finditer(raw_text):
-        label, x1, y1, x2, y2, content = m.groups()
-        txt = _strip_ocr_tags(content or label)
-        if not txt or FOOTER_RE.search(txt.replace("\\_", "_")):
-            continue
-        bx1 = round(int(x1) * page_w / 1000)
-        by1 = round(int(y1) * page_h / 1000)
-        bx2 = round(int(x2) * page_w / 1000)
-        by2 = round(int(y2) * page_h / 1000)
-        if bx2 > bx1 and by2 > by1:
-            blocks.append(
-                {
-                    "label": (label or "text").strip(),
-                    "box": [bx1, by1, bx2, by2],
-                    "text": txt,
-                    "raw_text": (content or label or "").strip(),
-                }
-            )
     return blocks
 
 
@@ -281,7 +259,7 @@ def _prepare_blocks_and_rows(
     footer_y = int(page_h * 0.96)
     raw_blocks = []
     for l in lines:
-        txt = (l.get("text") or "").strip()
+        txt = _SOLO_PUNCT_MATH_RE.sub(r"\1", (l.get("text") or "").strip())
         if not txt:
             continue
         if FOOTER_RE.search(txt.replace("\\_", "_")):
@@ -415,10 +393,9 @@ def _prepare_blocks_and_rows(
 
 
 def _extract_options_from_texts(texts: list[str]) -> list[str]:
-    """从文本行/块列表中稳健提取 A.~F. 选项（支持单块无点号如 'A 电动'、'C John'、粘连 'C100' 及多选项同行）。"""
+    """从文本行/块列表中稳健提取 A.~F. 选项（支持单块无点号如 'A 电动'、'C John' 及多选项同行）。"""
     has_dotted = any(OPT_MARKER_RE.search(t) for t in texts)
     opts: list[str] = []
-    unmatched_texts: list[str] = []
     for ln in texts:
         s = ln.strip()
         if not s:
@@ -426,51 +403,14 @@ def _extract_options_from_texts(texts: list[str]) -> list[str]:
         matches = list(OPT_MARKER_RE.finditer(s))
         if matches:
             for idx, m in enumerate(matches):
-                letter = m.group(1)
-                start = m.end()
                 end = matches[idx + 1].start() if idx + 1 < len(matches) else len(s)
-                val = s[start:end].strip()
+                val = s[m.end() : end].strip()
                 if val or len(s) <= 8:
-                    opts.append(f"{letter}. {val}".strip())
+                    opts.append(f"{m.group(1)}. {val}".strip())
         else:
             m_loose = OPT_LOOSE_LINE_RE.match(s)
             if m_loose and (has_dotted or len(s) <= 90):
                 opts.append(f"{m_loose.group(1)}. {s[m_loose.end():].strip()}")
-            else:
-                unmatched_texts.append(s)
-
-    present_letters = {o[0] for o in opts if len(o) >= 2 and o[1] == "."}
-    # 紧凑粘连选项容错：如 A./B./D. 已存在而中间缺 C.，且存在 'C100'/'Cloo' 等无点号粘连块或尾随词
-    if has_dotted and len(present_letters) >= 2:
-        max_ord = max(ord(c) for c in present_letters)
-        missing_letters = [
-            chr(code) for code in range(ord("A"), min(ord("F"), max_ord) + 1) if chr(code) not in present_letters
-        ]
-        if missing_letters:
-            # 1) 检查未命中块（如独立块 'C100' / 'Cloo'）
-            for miss in list(missing_letters):
-                glued_pat = re.compile(rf"\b{miss}([1lI0-9A-Za-z]{{2,}})\b")
-                found = False
-                for ut in unmatched_texts:
-                    gm = glued_pat.search(ut)
-                    if gm:
-                        opts.append(f"{miss}. {gm.group(1)}")
-                        present_letters.add(miss)
-                        found = True
-                        break
-                if found:
-                    continue
-                # 2) 检查是否被粘在前一个选项（如 B. ... C100）的末尾
-                prev_ch = chr(ord(miss) - 1)
-                tail_pat = re.compile(rf"\s+{miss}([1lI0-9]{{2,}}|[a-z]{{2,}})$")
-                for oi, o in enumerate(opts):
-                    if o.startswith(f"{prev_ch}."):
-                        tm = tail_pat.search(o)
-                        if tm:
-                            opts[oi] = o[: tm.start()].strip()
-                            opts.append(f"{miss}. {tm.group(1)}")
-                            present_letters.add(miss)
-                            break
 
     seen = set()
     uniq = []
@@ -486,18 +426,14 @@ def _extract_options_from_texts(texts: list[str]) -> list[str]:
 
 def _is_option_row_text(txt: str) -> bool:
     s = txt.strip()
-    if re.match(r"^[A-F]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s):
-        return True
-    if OPT_LOOSE_LINE_RE.match(s) and len(s) <= 90:
-        return True
-    return False
+    return bool(re.match(r"^[A-F]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s)) or (
+        bool(OPT_LOOSE_LINE_RE.match(s)) and len(s) <= 90
+    )
 
 
 def _is_single_letter_token(txt: str) -> str | None:
     unwrapped = txt.strip().strip("$").strip()
-    if re.fullmatch(r"[A-Ha-h]", unwrapped):
-        return unwrapped.upper()
-    return None
+    return unwrapped.upper() if re.fullmatch(r"[A-Ha-h]", unwrapped) else None
 
 
 def _row_has_multi_labels(row: dict) -> bool:
@@ -592,6 +528,87 @@ def _extract_cloze_context(passage_text: str, qno: str, *, is_cloze: bool = Fals
     return snippet
 
 
+def _locate_inline_blank_box(
+    blk: dict,
+    span: tuple[int, int],
+    gray: np.ndarray,
+    page_w: int,
+    page_h: int,
+    *,
+    mode: str = "cloze",
+    next_blk: dict | None = None,
+    figures: list[list[int]] | None = None,
+) -> tuple[list[int], list[int], list[int] | None]:
+    """共享行内空位定位核心：按字符比例估计题号坐标并吸附邻近印刷下划线。"""
+    lx0, ly0, lx1, ly1 = blk["box"]
+    txt_len = max(1, len(blk["text"]))
+    s_idx, e_idx = span
+    num_x0 = lx0 + (lx1 - lx0) * (s_idx / txt_len)
+    num_x1 = lx0 + (lx1 - lx0) * (e_idx / txt_len)
+    ratio = (s_idx + e_idx) * 0.5 / txt_len
+    x_est = lx0 + (lx1 - lx0) * ratio
+    if blk.get("poly"):
+        p0, p1, p2, p3 = blk["poly"]
+        top_y = p0[1] + (p1[1] - p0[1]) * ratio
+        bot_y = p3[1] + (p2[1] - p3[1]) * ratio
+        cy_est = 0.5 * (top_y + bot_y)
+    else:
+        bot_y = float(ly1)
+        cy_est = 0.5 * (ly0 + ly1)
+
+    if mode == "cloze":
+        sx0, sy0 = int(max(0, x_est - 200)), int(max(0, bot_y - 16))
+        uls = find_underlines(
+            gray, [sx0, sy0, int(min(page_w - sx0, 400)), int(min(page_h - sy0, 34))], figures=figures
+        )
+        cands = [u for u in uls if abs(u[1] - bot_y) <= 16 and abs(0.5 * (u[0] + u[2]) - x_est) <= 180]
+        if cands:
+            ul = min(cands, key=lambda u: (abs(0.5 * (u[0] + u[2]) - x_est), abs(u[1] - bot_y)))
+            bx0, bx1 = int(max(0, ul[0] - 4)), int(min(page_w, ul[2] + 4))
+            by0, by1 = int(max(0, ul[1] - 38)), int(min(page_h, ul[1] + 8))
+            return [bx0, by0, bx1, by1], [bx0, int(max(0, ul[1] - 36)), bx1, int(min(page_h, ul[1] + 6))], ul
+        bx0 = int(max(0, x_est - 60))
+        bx1 = int(min(page_w, bx0 + 120))
+        box = [bx0, int(max(0, bot_y - 38)), bx1, int(min(page_h, bot_y + 8))]
+        return box, list(box), None
+
+    # mode == "embed"（七选五/五选五行内嵌空：区分独立编号间隙 vs 融合行内/行末）
+    has_gap = e_idx >= txt_len - 1 and next_blk is not None and (next_blk["box"][0] - lx1) >= 22
+    if has_gap:
+        sx0 = int(max(0, num_x0 - 8))
+        sy0 = int(max(0, min(ly0, next_blk["box"][1]) - 14))
+        sy1 = int(min(page_h, max(ly1, next_blk["box"][3]) + 18))
+        roi_w = max(60, int(min(page_w - sx0, next_blk["box"][0] - num_x0 + 25)))
+        uls = find_underlines(gray, [sx0, sy0, roi_w, sy1 - sy0])
+        ul = uls[0] if uls else None
+    else:
+        sx0 = int(max(0, num_x0 - 15))
+        sw = int(min(page_w - sx0, max(160, (num_x1 - num_x0) + 150)))
+        uls = find_underlines(gray, [sx0, int(max(0, cy_est - 25)), sw, 60])
+        ul = min(uls, key=lambda u: abs(u[0] - num_x1)) if uls else None
+
+    if ul is not None:
+        ul_sx, ul_y, ul_ex = ul
+        bx0 = int(max(0, min(num_x0 - (4 if has_gap else 6), ul_sx - (38 if has_gap else 40))))
+        bx1 = int(min(page_w, max(ul_ex + (8 if has_gap else 10), bx0 + 125)))
+        by0 = int(max(0, ul_y - (41 if has_gap else 42)))
+        by1 = int(min(page_h, by0 + 58))
+        ax0, ax1 = int(max(bx0, ul_sx - 6)), int(min(page_w, max(bx0 + 70, ul_sx + 64, ul_ex + 6)))
+        ax1 = int(min(page_w, max(ax0 + 70, ul_ex + 6)))
+        return [bx0, by0, bx1, by1], [ax0, by0, ax1, by1], ul
+
+    if has_gap:
+        bx0 = int(max(0, num_x0 - 4))
+        bx1 = int(min(page_w, max(bx0 + 125, next_blk["box"][0] - 4)))
+        ax0 = int(min(bx1 - 40, lx1 - 2))
+    else:
+        bx0 = int(max(0, num_x0 - 6))
+        bx1 = int(min(page_w, max(bx0 + 145, lx1 + 100) if e_idx >= txt_len - 2 else bx0 + 145))
+        ax0 = int(min(bx1 - 40, num_x1 - 2))
+    by0, by1 = int(max(0, cy_est - 29)), int(min(page_h, cy_est + 29))
+    return [bx0, by0, bx1, by1], [ax0, by0, bx1, by1], None
+
+
 def _locate_cloze_blank_boxes(
     prose_rows: list[dict],
     cloze_qnos: set[str],
@@ -607,56 +624,15 @@ def _locate_cloze_blank_boxes(
 
     for qn in sorted_qnos:
         for ri, r_sub in enumerate(prose_rows):
-            hit_blk = None
-            hit_span = None
-            for b in r_sub["blocks"]:
-                sp = _find_cloze_qno_span(b["text"], qn)
-                if sp is not None:
-                    hit_blk = b
-                    hit_span = sp
-                    break
-            if hit_blk is None or hit_span is None:
+            hit = next(((b, sp) for b in r_sub["blocks"] if (sp := _find_cloze_qno_span(b["text"], qn)) is not None), None)
+            if hit is None:
                 continue
-
-            lx0, ly0, lx1, ly1 = hit_blk["box"]
-            txt_len = max(1, len(hit_blk["text"]))
-            s_idx, e_idx = hit_span
-            ratio = (s_idx + e_idx) * 0.5 / txt_len
-            x_est = lx0 + (lx1 - lx0) * ratio
-            if hit_blk.get("poly"):
-                _, _, p2, p3 = hit_blk["poly"]
-                bot_y = p3[1] + (p2[1] - p3[1]) * ratio
-            else:
-                bot_y = float(ly1)
-
-            sx0 = int(max(0, x_est - 200))
-            sy0 = int(max(0, bot_y - 16))
-            sw = int(min(page_w - sx0, 400))
-            sh = int(min(page_h - sy0, 34))
-            uls = find_underlines(gray, [sx0, sy0, sw, sh], figures=valid_figs)
-            cands = [
-                u
-                for u in uls
-                if abs(u[1] - bot_y) <= 16 and abs(0.5 * (u[0] + u[2]) - x_est) <= 180
-            ]
-            if cands:
-                ul_sx, ul_y, ul_ex = min(
-                    cands,
-                    key=lambda u: (abs(0.5 * (u[0] + u[2]) - x_est), abs(u[1] - bot_y)),
-                )
-                claimed_uls.append([ul_sx, ul_y, ul_ex])
-                bx0 = int(max(0, ul_sx - 4))
-                bx1 = int(min(page_w, ul_ex + 4))
-                by0 = int(max(0, ul_y - 38))
-                by1 = int(min(page_h, ul_y + 8))
-                ax0, ay0, ax1, ay1 = bx0, int(max(0, ul_y - 36)), bx1, int(min(page_h, ul_y + 6))
-            else:
-                bx0 = int(max(0, x_est - 60))
-                bx1 = int(min(page_w, bx0 + 120))
-                by0 = int(max(0, bot_y - 38))
-                by1 = int(min(page_h, bot_y + 8))
-                ax0, ay0, ax1, ay1 = bx0, by0, bx1, by1
-            located[qn] = (ri, [bx0, by0, bx1, by1], [ax0, ay0, ax1, ay1])
+            bbox_xyxy, ans_xyxy, ul = _locate_inline_blank_box(
+                hit[0], hit[1], gray, page_w, page_h, mode="cloze", figures=valid_figs
+            )
+            if ul is not None:
+                claimed_uls.append(ul)
+            located[qn] = (ri, bbox_xyxy, ans_xyxy)
             break
 
     # 若偶发某个中间空位数字被 OCR 漏印，基于前后已定位行号间的未认领下划线进行插值定位
@@ -664,22 +640,14 @@ def _locate_cloze_blank_boxes(
         for idx_q, qn in enumerate(sorted_qnos):
             if qn in located:
                 continue
-            prev_ri = 0
-            prev_y = prose_rows[0]["y0"] - 10
-            for pj in range(idx_q - 1, -1, -1):
-                pq = sorted_qnos[pj]
-                if pq in located:
-                    prev_ri = located[pq][0]
-                    prev_y = located[pq][1][1]
-                    break
-            next_ri = len(prose_rows) - 1
-            next_y = prose_rows[-1]["y1"] + 10
-            for nj in range(idx_q + 1, len(sorted_qnos)):
-                nq = sorted_qnos[nj]
-                if nq in located:
-                    next_ri = located[nq][0]
-                    next_y = located[nq][1][3]
-                    break
+            prev_ri, prev_y = next(
+                ((located[sorted_qnos[pj]][0], located[sorted_qnos[pj]][1][1]) for pj in range(idx_q - 1, -1, -1) if sorted_qnos[pj] in located),
+                (0, prose_rows[0]["y0"] - 10),
+            )
+            next_ri, next_y = next(
+                ((located[sorted_qnos[nj]][0], located[sorted_qnos[nj]][1][3]) for nj in range(idx_q + 1, len(sorted_qnos)) if sorted_qnos[nj] in located),
+                (len(prose_rows) - 1, prose_rows[-1]["y1"] + 10),
+            )
             band_rows = prose_rows[prev_ri : next_ri + 1]
             if not band_rows:
                 continue
@@ -689,24 +657,19 @@ def _locate_cloze_blank_boxes(
             ry1 = min(page_h, max(r["y1"] for r in band_rows) + 16)
             band_uls = find_underlines(gray, [rx0, ry0, rx1 - rx0, ry1 - ry0], figures=valid_figs)
             unclaimed = [
-                u
-                for u in band_uls
+                u for u in band_uls
                 if prev_y - 6 <= u[1] <= next_y + 6
                 and not any(abs(u[0] - c[0]) < 15 and abs(u[1] - c[1]) < 12 for c in claimed_uls)
             ]
             if unclaimed:
                 ul_sx, ul_y, ul_ex = unclaimed[0]
                 claimed_uls.append([ul_sx, ul_y, ul_ex])
-                bx0 = int(max(0, ul_sx - 4))
-                bx1 = int(min(page_w, ul_ex + 4))
-                by0 = int(max(0, ul_y - 38))
-                by1 = int(min(page_h, ul_y + 8))
+                bx0, bx1 = int(max(0, ul_sx - 4)), int(min(page_w, ul_ex + 4))
                 located[qn] = (
                     prev_ri,
-                    [bx0, by0, bx1, by1],
+                    [bx0, int(max(0, ul_y - 38)), bx1, int(min(page_h, ul_y + 8))],
                     [bx0, int(max(0, ul_y - 36)), bx1, int(min(page_h, ul_y + 6))],
                 )
-
     return {qn: (bbox_xyxy, ans_xyxy) for qn, (_, bbox_xyxy, ans_xyxy) in located.items()}
 
 
@@ -719,108 +682,36 @@ def _locate_embedded_blank_box(
 ) -> tuple[list[int], list[int]]:
     """精确定位七选五/五选五嵌入式题号所在行内的水平空位 bbox 与 answer_bbox。"""
     blocks = row["blocks"]
-    target_idx = -1
-    match_span = None
     pat = re.compile(rf"(?<![\d$])({re.escape(qno)})\s*[.．]?")
     for bi, b in enumerate(blocks):
         for m in pat.finditer(b["text"]):
-            # 确认匹配在句首/空白/标点后，且后面是空白/句末/大写
-            before = b["text"][: m.start()]
-            after = b["text"][m.end() :]
-            if (not before or re.search(r"[\s.?!,;:\"”'’]$", before)) and (
-                not after or re.match(r"^\s", after)
-            ):
-                target_idx = bi
-                match_span = m.span()
-                break
-        if target_idx >= 0:
-            break
+            before, after = b["text"][: m.start()], b["text"][m.end() :]
+            if (not before or re.search(r"[\s.?!,;:\"”'’]$", before)) and (not after or re.match(r"^\s", after)):
+                next_blk = blocks[bi + 1] if bi + 1 < len(blocks) else None
+                bbox, ans_box, _ = _locate_inline_blank_box(
+                    b, m.span(), gray, page_w, page_h, mode="embed", next_blk=next_blk
+                )
+                return bbox, ans_box
 
-    if target_idx < 0:
-        # 兜底：使用行首局部框
-        rx0, ry0, _, ry1 = row["x0"], row["y0"], row["x1"], row["y1"]
-        cy = (ry0 + ry1) * 0.5
-        bx0 = int(max(0, rx0))
-        bx1 = int(min(page_w, bx0 + 150))
-        by0 = int(max(0, cy - 29))
-        by1 = int(min(page_h, cy + 29))
-        return [bx0, by0, bx1, by1], [min(page_w - 20, bx0 + 36), by0, bx1, by1]
-
-    blk = blocks[target_idx]
-    lx0, ly0, lx1, ly1 = blk["box"]
-    txt_len = max(1, len(blk["text"]))
-    s_idx, e_idx = match_span
-
-    # 情形1：独立编号块后紧跟同行的下一文本块，中间留有空白/下划线缝隙（如 "things. 67." + "Knowing..." 或 "70." + "You..."）
-    if e_idx >= txt_len - 1 and target_idx + 1 < len(blocks):
-        next_blk = blocks[target_idx + 1]
-        gap = next_blk["box"][0] - lx1
-        if gap >= 22:
-            num_x0 = lx0 + (lx1 - lx0) * (s_idx / txt_len)
-            sub_y0 = int(max(0, min(ly0, next_blk["box"][1]) - 14))
-            sub_y1 = int(min(page_h, max(ly1, next_blk["box"][3]) + 18))
-            roi_w = int(min(page_w - num_x0 + 10, next_blk["box"][0] - num_x0 + 25))
-            uls = find_underlines(gray, [int(max(0, num_x0 - 8)), sub_y0, max(60, roi_w), sub_y1 - sub_y0])
-            if uls:
-                ul_sx, ul_y, ul_ex = uls[0]
-                bx0 = int(max(0, min(num_x0 - 4, ul_sx - 38)))
-                bx1 = int(min(page_w, max(ul_ex + 8, bx0 + 125)))
-                cy = ul_y - 12
-                by0, by1 = int(max(0, cy - 29)), int(min(page_h, cy + 29))
-                ax0 = int(max(bx0, ul_sx - 6))
-                ax1 = int(min(page_w, max(ax0 + 70, ul_ex + 6)))
-                return [bx0, by0, bx1, by1], [ax0, by0, ax1, by1]
-            bx0 = int(max(0, num_x0 - 4))
-            bx1 = int(min(page_w, max(bx0 + 125, next_blk["box"][0] - 4)))
-            cy = (ly0 + ly1) * 0.5
-            by0, by1 = int(max(0, cy - 29)), int(min(page_h, cy + 29))
-            ax0 = int(min(bx1 - 40, lx1 - 2))
-            return [bx0, by0, bx1, by1], [ax0, by0, bx1, by1]
-
-    # 情形2：题号位于完整融合行内部（如 "66. It doesn't..." 或 "...books. 69. Those..."）或行末（"...say. 68."）
-    num_x0 = lx0 + (lx1 - lx0) * (s_idx / txt_len)
-    num_x1 = lx0 + (lx1 - lx0) * (e_idx / txt_len)
-    # 若该行存在下划线（如 66. ____），优先吸附到邻近下划线
-    cy_est = (ly0 + ly1) * 0.5
-    if blk.get("poly"):
-        # 用字符比例沿上/下边插值得到精确 y
-        ratio = (s_idx + e_idx) * 0.5 / txt_len
-        p0, p1, p2, p3 = blk["poly"]
-        top_y = p0[1] + (p1[1] - p0[1]) * ratio
-        bot_y = p3[1] + (p2[1] - p3[1]) * ratio
-        cy_est = 0.5 * (top_y + bot_y)
-    search_x0 = int(max(0, num_x0 - 15))
-    search_w = int(min(page_w - search_x0, max(160, (num_x1 - num_x0) + 150)))
-    uls = find_underlines(gray, [search_x0, int(max(0, cy_est - 25)), search_w, 60])
-    if uls:
-        ul_sx, ul_y, ul_ex = min(uls, key=lambda u: abs(u[0] - num_x1))
-        bx0 = int(max(0, min(num_x0 - 6, ul_sx - 40)))
-        bx1 = int(min(page_w, max(ul_ex + 10, bx0 + 125)))
-        by0 = int(max(0, ul_y - 42))
-        by1 = int(min(page_h, by0 + 58))
-        ax0 = int(max(bx0, ul_sx - 6))
-        ax1 = int(min(page_w, max(ax0 + 70, ul_ex + 6)))
-        return [bx0, by0, bx1, by1], [ax0, by0, ax1, by1]
-
-    # 无下划线（如句末 "68."）：按字符比例外扩 ~125..160px
-    if e_idx >= txt_len - 2:
-        bx0 = int(max(0, num_x0 - 6))
-        bx1 = int(min(page_w, max(bx0 + 145, lx1 + 100)))
-    else:
-        bx0 = int(max(0, num_x0 - 6))
-        bx1 = int(min(page_w, bx0 + 145))
-    by0 = int(max(0, cy_est - 29))
-    by1 = int(min(page_h, cy_est + 29))
-    ax0 = int(min(bx1 - 40, num_x1 - 2))
-    return [bx0, by0, bx1, by1], [ax0, by0, bx1, by1]
+    cy = (row["y0"] + row["y1"]) * 0.5
+    bx0 = int(max(0, row["x0"]))
+    bx1 = int(min(page_w, bx0 + 150))
+    by0, by1 = int(max(0, cy - 29)), int(min(page_h, cy + 29))
+    return [bx0, by0, bx1, by1], [min(page_w - 20, bx0 + 36), by0, bx1, by1]
 
 
 def build_freeform_page_from_vlm_json(
-    parsed: dict, warped: np.ndarray, page_w: int, page_h: int
+    parsed: dict,
+    warped: np.ndarray,
+    page_w: int,
+    page_h: int,
+    *,
+    gray: np.ndarray | None = None,
+    coords_normalized: bool = True,
 ) -> tuple[dict, dict, dict]:
-    """将结构化 questions 列表（归一化 0~1000 坐标）组装为标准页面与裁剪包。"""
-    gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
-    figs = detect_figure_regions(gray)
+    """将结构化 questions 列表（默认归一化 0~1000 坐标）组装为标准页面与裁剪包。"""
+    if gray is None:
+        gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     raw_qs = parsed.get("questions") or []
     subject = (
         parsed.get("subject")
@@ -837,30 +728,21 @@ def build_freeform_page_from_vlm_json(
             x1, y1, x2, y2 = [float(v) for v in b]
         except (TypeError, ValueError):
             return default_box
-        if max(x1, y1, x2, y2) <= 1005:
-            px1 = int(np.clip(round(x1 * page_w / 1000), 0, page_w - 8))
-            py1 = int(np.clip(round(y1 * page_h / 1000), 0, page_h - 8))
-            px2 = int(np.clip(round(x2 * page_w / 1000), px1 + 24, page_w))
-            py2 = int(np.clip(round(y2 * page_h / 1000), py1 + 24, page_h))
-        else:
-            px1 = int(np.clip(round(x1), 0, page_w - 8))
-            py1 = int(np.clip(round(y1), 0, page_h - 8))
-            px2 = int(np.clip(round(x2), px1 + 24, page_w))
-            py2 = int(np.clip(round(y2), py1 + 24, page_h))
+        sx, sy = (page_w / 1000, page_h / 1000) if (coords_normalized and max(x1, y1, x2, y2) <= 1005) else (1.0, 1.0)
+        px1 = int(np.clip(round(x1 * sx), 0, page_w - 8))
+        py1 = int(np.clip(round(y1 * sy), 0, page_h - 8))
+        px2 = int(np.clip(round(x2 * sx), px1 + 24, page_w))
+        py2 = int(np.clip(round(y2 * sy), py1 + 24, page_h))
         return [px1, py1, px2 - px1, py2 - py1]
 
-    # 优先使用调用方过滤后的 figures（若未传入则用检测值）
-    valid_figs = parsed.get("_figures") if isinstance(parsed.get("_figures"), list) else figs
-
+    valid_figs = parsed.get("_figures") if isinstance(parsed.get("_figures"), list) else detect_figure_regions(gray)
     questions = []
     crops = {}
     n_total = max(1, len(raw_qs))
     for idx, rq in enumerate(raw_qs):
         qno = str(rq.get("number") or rq.get("no") or (idx + 1)).strip()
         qid = f"{paper_id}_q{idx + 1}"
-        band_y = int(page_h * (0.08 + 0.82 * idx / n_total))
-        band_h = max(90, int(page_h * 0.78 / n_total))
-        default_bbox = [int(page_w * 0.06), band_y, int(page_w * 0.88), band_h]
+        default_bbox = [int(page_w * 0.06), int(page_h * (0.08 + 0.82 * idx / n_total)), int(page_w * 0.88), max(90, int(page_h * 0.78 / n_total))]
         q_bbox = scale_box(rq.get("bbox"), default_bbox)
         qx, qy, qw, qh = q_bbox
 
@@ -870,91 +752,66 @@ def build_freeform_page_from_vlm_json(
 
         has_diagram = bool(rq.get("has_figure") or rq.get("figure_bbox"))
         fig_box = scale_box(rq.get("figure_bbox"), None) if rq.get("figure_bbox") else None
-        if fig_box is None and not rq.get("_skip_auto_fig"):
-            # 若明确关联了插图列表则扩入总框，避免跨题误吞右栏下一题配图
-            next_qy = None
-            if idx + 1 < len(raw_qs) and isinstance(raw_qs[idx + 1].get("bbox"), (list, tuple)):
-                nb = scale_box(raw_qs[idx + 1]["bbox"], None)
-                if nb:
-                    next_qy = nb[1]
-            for fx, fy, fw, fh in valid_figs:
-                # 若插图位于右半页且主跨度落入下一题文字纵向带，留给下一题
-                if (
-                    next_qy is not None
-                    and fx > page_w * 0.55
-                    and fy + fh > next_qy + 15
-                    and qy + qh < fy + fh * 0.55
-                ):
+        cand_figs = [fig_box] if fig_box is not None else ([] if rq.get("_skip_auto_fig") else valid_figs)
+        next_qy = None
+        if fig_box is None and not rq.get("_skip_auto_fig") and idx + 1 < len(raw_qs):
+            nb = scale_box(raw_qs[idx + 1].get("bbox"), None)
+            if nb:
+                next_qy = nb[1]
+        for fx, fy, fw, fh in cand_figs:
+            if fig_box is None:
+                if next_qy is not None and fx > page_w * 0.55 and fy + fh > next_qy + 15 and qy + qh < fy + fh * 0.55:
                     continue
-                if fx < qx + qw + 80 and fx + fw > qx - 40 and fy < qy + qh + 60 and fy + fh > qy - 20:
-                    has_diagram = True
-                    nx0, ny0 = min(qx, fx), min(qy, fy)
-                    nx1, ny1 = max(qx + qw, fx + fw), max(qy + qh, fy + fh)
-                    q_bbox = [nx0, ny0, nx1 - nx0, ny1 - ny0]
-                    qx, qy, qw, qh = q_bbox
-        elif fig_box is not None:
-            fx, fy, fw, fh = fig_box
+                if not (fx < qx + qw + 80 and fx + fw > qx - 40 and fy < qy + qh + 60 and fy + fh > qy - 20):
+                    continue
             has_diagram = True
             nx0, ny0 = min(qx, fx), min(qy, fy)
             nx1, ny1 = max(qx + qw, fx + fw), max(qy + qh, fy + fh)
             q_bbox = [nx0, ny0, nx1 - nx0, ny1 - ny0]
             qx, qy, qw, qh = q_bbox
 
-        ans_areas = []
-        if isinstance(rq.get("answer_bboxes"), list):
-            for ab_raw in rq["answer_bboxes"]:
-                ab = scale_box(ab_raw, None)
-                if ab:
-                    hint = "choice_letter" if qtype == "choice" else ("math_steps" if qtype == "solution" else "fill_blank")
-                    ans_areas.append({"id": f"a{len(ans_areas) + 1}", "bbox": ab, "hint": hint})
-        if not ans_areas and rq.get("answer_bbox"):
-            ab = scale_box(rq.get("answer_bbox"), None)
-            if ab:
-                hint = "choice_letter" if qtype == "choice" else ("math_steps" if qtype == "solution" else "fill_blank")
-                ans_areas.append({"id": "a1", "bbox": ab, "hint": hint})
-
+        hint = "choice_letter" if qtype == "choice" else ("math_steps" if qtype == "solution" else "fill_blank")
+        raw_abs = rq.get("answer_bboxes") if isinstance(rq.get("answer_bboxes"), list) else ([rq["answer_bbox"]] if rq.get("answer_bbox") else [])
+        ans_areas = [{"id": f"a{i + 1}", "bbox": ab, "hint": hint} for i, ab_raw in enumerate(raw_abs) if (ab := scale_box(ab_raw, None))]
         if not ans_areas:
-            underlines = find_underlines(gray, [qx, qy, qw, qh], figures=valid_figs)
-            if underlines and qtype in ("fill", "choice"):
+            underlines = find_underlines(gray, [qx, qy, qw, qh], figures=valid_figs) if (qtype in ("fill", "choice") and not rq.get("_skip_underline_scan")) else []
+            if underlines:
                 for ui, (sx, sy, ex) in enumerate(underlines[:4]):
-                    h_box = 64 if (ex - sx) > 260 else 54
-                    y_off = 52 if (ex - sx) > 260 else 44
-                    ans_areas.append(
-                        {"id": f"a{ui + 1}", "bbox": [sx, max(0, sy - y_off), ex - sx, h_box], "hint": "fill_blank"}
-                    )
+                    h_box, y_off = (64, 52) if (ex - sx) > 260 else (54, 44)
+                    ans_areas.append({"id": f"a{ui + 1}", "bbox": [sx, max(0, sy - y_off), ex - sx, h_box], "hint": "fill_blank"})
+            elif qtype == "choice":
+                ans_areas.append({"id": "a1", "bbox": [qx, qy, qw, min(qh, max(80, int(qh * 0.65)))], "hint": "choice_letter"})
             else:
-                if qtype == "choice":
-                    ans_areas.append(
-                        {"id": "a1", "bbox": [qx, qy, qw, min(qh, max(80, int(qh * 0.65)))], "hint": "choice_letter"}
-                    )
-                else:
-                    ans_areas.append({"id": "a1", "bbox": [qx, qy, qw, qh], "hint": "math_steps"})
+                ans_areas.append({"id": "a1", "bbox": [qx, qy, qw, qh], "hint": "math_steps"})
 
-        stem = str(rq.get("stem") or "").strip() or f"第 {qno} 题"
-        options = rq.get("options") if isinstance(rq.get("options"), list) else None
+        hw_blocks_in = rq.get("handwriting_blocks") if isinstance(rq.get("handwriting_blocks"), list) else []
+        printed_y1_max_in = rq.get("printed_y1_max")
         q_dict = {
             "id": qid,
             "number": qno,
             "type": qtype,
-            "stem": stem,
-            "options": options,
+            "stem": str(rq.get("stem") or "").strip() or f"第 {qno} 题",
+            "options": rq.get("options") if isinstance(rq.get("options"), list) else None,
             "tag": str(rq.get("tag") or ("几何与图象题" if has_diagram else "")),
             "passage_id": rq.get("passage_id"),
             "bbox": q_bbox,
             "answer_areas": ans_areas,
             "has_diagram": has_diagram,
         }
+        if hw_blocks_in:
+            q_dict["handwriting_blocks"] = hw_blocks_in
+        if printed_y1_max_in is not None:
+            q_dict["printed_y1_max"] = int(printed_y1_max_in)
         questions.append(q_dict)
 
         pre_raw = str(rq.get("student_handwriting") or "").strip()
         gate_res = prepare_freeform_answer_blocks(
-            warped,
-            gray,
-            ans_areas,
-            qtype,
+            warped, gray, ans_areas, qtype,
             ocr_text_boxes=parsed.get("_ocr_blocks"),
             pre_ocr_handwriting=pre_raw,
             first_x0=rq.get("_first_x0"),
+            handwriting_blocks=hw_blocks_in,
+            printed_y1_max=int(printed_y1_max_in) if printed_y1_max_in is not None else None,
         )
         is_blank_hint = rq.get("is_blank")
         if is_blank_hint is True and gate_res["clean_ink_pixels"] < 35:
@@ -964,13 +821,18 @@ def build_freeform_page_from_vlm_json(
         else:
             final_is_blank = gate_res["is_blank"]
 
-        full_crop = warped[max(0, qy - 10) : min(page_h, qy + qh + 10), max(0, qx - 10) : min(page_w, qx + qw + 10)]
-        ok_full, full_jpeg = cv2.imencode(".jpg", full_crop, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        question_jpeg_bytes = None
+        if has_diagram or qtype in ("solution", "writing"):
+            full_crop = warped[max(0, qy - 10) : min(page_h, qy + qh + 10), max(0, qx - 10) : min(page_w, qx + qw + 10)]
+            if full_crop.size > 0:
+                ok_full, full_jpeg = cv2.imencode(".jpg", full_crop, [cv2.IMWRITE_JPEG_QUALITY, 90])
+                if ok_full and full_jpeg is not None:
+                    question_jpeg_bytes = full_jpeg.tobytes()
 
         crops[qid] = {
             "blocks": gate_res["blocks"],
             "all_blocks": gate_res["all_blocks"],
-            "question_jpeg": full_jpeg.tobytes() if ok_full else None,
+            "question_jpeg": question_jpeg_bytes,
             "pre_ocr_handwriting": pre_raw,
             "pre_ocr_confident": bool(rq.get("_pre_ocr_confident", False)),
             "clean_ink_pixels": gate_res["clean_ink_pixels"],
@@ -978,6 +840,7 @@ def build_freeform_page_from_vlm_json(
             "primary_area_index": gate_res["primary_area_index"],
             "ink_bbox": gate_res["ink_bbox"],
             "area_diagnostics": gate_res["area_diagnostics"],
+            "handwriting_blocks": hw_blocks_in,
             "freeform": True,
         }
 
@@ -988,21 +851,60 @@ def build_freeform_page_from_vlm_json(
             if not q.get("passage_id"):
                 q["passage_id"] = "P_main"
 
-    paper = {
-        "paper_id": paper_id,
-        "title": title,
-        "subject": subject,
-        "passages": passages,
-        "pages": [],
-    }
-    page = {
-        "page_no": int(parsed.get("page_no") or 1),
-        "width_px": page_w,
-        "height_px": page_h,
-        "questions": questions,
-    }
-    paper["pages"].append(page)
-    return paper, page, crops
+    page = {"page_no": int(parsed.get("page_no") or 1), "width_px": page_w, "height_px": page_h, "questions": questions}
+    return {"paper_id": paper_id, "title": title, "subject": subject, "passages": passages, "pages": [page]}, page, crops
+
+
+def _group_blocks_into_lines(blocks: list[dict], med_h: float) -> list[list[dict]]:
+    groups: list[list[dict]] = []
+    for b in blocks:
+        if groups and abs(b["y_corr"] - groups[-1][0]["y_corr"]) <= 0.55 * med_h:
+            groups[-1].append(b)
+        else:
+            groups.append([b])
+    for g in groups:
+        g.sort(key=lambda x: x["cx"])
+    return groups
+
+
+def _group_text(grp: list[dict]) -> str:
+    return " ".join(x["text"] for x in grp).strip()
+
+
+def _find_printed_stem_end_idx(line_groups: list[list[dict]], med_h: float) -> int:
+    """定位解答题印刷题干末行索引，将下方手写解答步骤分离出去。"""
+    if not line_groups:
+        return 0
+    end_idx = 0
+    t0 = _group_text(line_groups[0])
+    saw_end = bool(_SOLUTION_STEM_END_RE.search(t0) or _SOLUTION_SCORE_TAG_RE.search(t0))
+    for gi in range(1, len(line_groups)):
+        lt = _group_text(line_groups[gi])
+        if _SOLUTION_STEP_START_RE.match(lt) or lt.lstrip().startswith(("=", "$=", "$ =", "\\therefore", "\\because")):
+            break
+        v_gap = min(b["box"][1] for b in line_groups[gi]) - max(b["box"][3] for b in line_groups[gi - 1])
+        if saw_end:
+            if v_gap > max(med_h * 1.1, 38):
+                break
+            if not (
+                _SOLUTION_STEM_CONT_RE.search(lt)
+                or _SOLUTION_SCORE_TAG_RE.search(lt)
+                or re.search(r"[?？]$", lt)
+                or (len(ENG_LETTER_RE.findall(lt)) >= 3 and not re.search(r"[=+\-*/]", lt))
+            ):
+                break
+        else:
+            prev_t = _group_text(line_groups[gi - 1])
+            if (
+                not re.search(r"[，,：:、(\[（]$", prev_t)
+                and ("=" in prev_t or "$" in prev_t)
+                and "=" in lt
+                and not _CJK_CHAR_RE.search(lt)
+            ):
+                break
+        end_idx = gi
+        saw_end = bool(_SOLUTION_STEM_END_RE.search(lt) or _SOLUTION_SCORE_TAG_RE.search(lt))
+    return end_idx
 
 
 def build_freeform_page_from_lines(
@@ -1020,6 +922,8 @@ def build_freeform_page_from_lines(
             warped,
             page_w,
             page_h,
+            gray=gray,
+            coords_normalized=False,
         )
 
     n_rows = len(rows)
@@ -1039,15 +943,11 @@ def build_freeform_page_from_lines(
             continue
 
     # 头部连续短标签（如“数学试卷”）也归为 header
-    seen_section_or_q = False
     for i, r in enumerate(rows):
         t = r["text"].strip()
         if row_tags[i] == "section" or QNUM_RE.match(t):
-            seen_section_or_q = True
             break
-        if row_tags[i] == "header":
-            continue
-        if len(ENG_LETTER_RE.findall(t)) < 4 and len(t) <= 24:
+        if row_tags[i] != "header" and len(ENG_LETTER_RE.findall(t)) < 4 and len(t) <= 24:
             row_tags[i] = "header"
 
     # 2) 标记居中阅读篇目标记（A/B/C/D/E）：居中窄单字母且紧接下方为连续英文正文
@@ -1344,12 +1244,6 @@ def build_freeform_page_from_lines(
         if best_qi is not None:
             fig_owner[fi] = best_qi
 
-    # 构建所有已占用的行号和未归属短字母块（用于防串行/跨题吸附手写单字母）
-    assigned_row_indices = set()
-    for qp in q_prelim:
-        for r in qp["seg_rows"]:
-            assigned_row_indices.add(r["idx"])
-
     # 6) 组装常规题 + 嵌入式题，按页面阅读顺序统一输出
     parsed_items: list[tuple[float, dict]] = []
 
@@ -1357,39 +1251,27 @@ def build_freeform_page_from_lines(
     for ps in passage_spans:
         if ps["kind"] != "embed":
             continue
-        pid = ps["pid"]
-        pool_opts = ps["pool_opts"]
-        ptext = ps["passage_text"]
+        pid, pool_opts, ptext = ps["pid"], ps["pool_opts"], ps["passage_text"]
         for val, r_sub in ps["seq_hits"]:
             qno = str(val)
             (bx0, by0, bx1, by1), (ax0, ay0, ax1, ay1) = _locate_embedded_blank_box(
                 r_sub, qno, gray, page_w, page_h
             )
-            ctx = _extract_cloze_context(ptext, qno) or f"第 {qno} 题"
             parsed_items.append(
                 (
                     float(by0),
                     {
                         "number": qno,
                         "type": "choice",
-                        "stem": ctx,
+                        "stem": _extract_cloze_context(ptext, qno) or f"第 {qno} 题",
                         "options": pool_opts,
                         "passage_id": pid,
-                        "bbox": [
-                            round(bx0 * 1000 / page_w),
-                            round(by0 * 1000 / page_h),
-                            round(bx1 * 1000 / page_w),
-                            round(by1 * 1000 / page_h),
-                        ],
-                        "answer_bbox": [
-                            round(ax0 * 1000 / page_w),
-                            round(ay0 * 1000 / page_h),
-                            round(ax1 * 1000 / page_w),
-                            round(ay1 * 1000 / page_h),
-                        ],
+                        "bbox": [bx0, by0, bx1, by1],
+                        "answer_bbox": [ax0, ay0, ax1, ay1],
                         "student_handwriting": "",
                         "is_blank": None,
                         "_skip_auto_fig": True,
+                        "_skip_underline_scan": True,
                     },
                 )
             )
@@ -1482,6 +1364,12 @@ def build_freeform_page_from_lines(
                     continue
             if STRAY_PAREN_SYM_RE.match(b["text"].strip("$").strip()) and b is not stem_blocks_all[0]:
                 continue
+            if (
+                printed_stem_blocks
+                and OPEN_BRACKET_END_RE.search(printed_stem_blocks[-1]["text"])
+                and GREEK_NOISE_RE.match(b["text"].strip("$").strip())
+            ):
+                continue
             printed_stem_blocks.append(b)
 
         if not printed_stem_blocks:
@@ -1511,49 +1399,9 @@ def build_freeform_page_from_lines(
                     pre_hw_letter = tok
                     break
 
-        # 拼装干净题干文本（按行聚合 printed_stem_blocks）
-        line_groups: list[list[dict]] = []
-        for b in printed_stem_blocks:
-            if line_groups and abs(b["y_corr"] - line_groups[-1][0]["y_corr"]) <= 0.55 * med_h:
-                line_groups[-1].append(b)
-            else:
-                line_groups.append([b])
-        for lg in line_groups:
-            lg.sort(key=lambda x: x["cx"])
-            ln_txt = " ".join(x["text"] for x in lg).strip()
-            # 清理单独被转成 $ ? $ 的标点
-            if ln_txt == "$ ? $":
-                ln_txt = "?"
-            stem_lines_txt.append(ln_txt)
-
-        # 提取选项
+        # 提取选项与题干前先计算坐标范围与局部横线，确保 fill 手写填空词不混入 clean_stem，solution 步骤不并入 stem
         opts = _extract_options_from_texts(opt_lines_txt)
-        # 检查是否因完形填空选项行需要从短文关联句子作题干
-        is_cloze_q = False
-        if cloze_opt_row and pid and pid in passages and opts:
-            ctx = _extract_cloze_context(passages[pid], qno, is_cloze=True)
-            if ctx:
-                stem_lines_txt = [f"{qno}. {ctx}"]
-                is_cloze_q = True
-            else:
-                stem_lines_txt = [anchor_row["text"].strip()]
-                is_cloze_q = True
 
-        raw_stem = "\n".join(stem_lines_txt).strip() or f"{qno}."
-        # 将未闭合左括号“（”补全显示为“（ ）”并清除括号内手写字母，保持题干干净
-        clean_stem = re.sub(r"([（(])\s*[A-Ha-h]?\s*([）)])", r"\1 \2", raw_stem)
-        if OPEN_BRACKET_END_RE.search(clean_stem):
-            clean_stem = re.sub(r"[（(]\s*$", "（ ）", clean_stem)
-
-        # 检查题干里是否已有内嵌单字母如 ( B )
-        if not pre_hw_letter:
-            for b in printed_stem_blocks:
-                inner_m = re.search(r"[（(]\s*([A-Ha-h])\s*[）)]", b["text"])
-                if inner_m:
-                    pre_hw_letter = inner_m.group(1).upper()
-                    break
-
-        # 坐标范围
         use_blocks = all_non_other_fig_blocks or [b for r in seg_rows for b in r["blocks"]]
         x0 = min(b["box"][0] for b in use_blocks)
         y0 = min(b["box"][1] for b in use_blocks)
@@ -1569,155 +1417,195 @@ def build_freeform_page_from_lines(
         next_r_idx = qp["r_end_limit"]
         next_top = rows[next_r_idx]["y0"] if next_r_idx < n_rows else int(page_h * 0.93)
 
-        # 检测题目局部横线（排除插图内部坐标轴，并限制不向下越入下一题）
+        # 预估印刷题干结束位置，避免将解答题下方手写步骤中的分数线误检为 fill 填空横线
+        prelim_line_groups = _group_blocks_into_lines(printed_stem_blocks, med_h)
+        prelim_end_idx = _find_printed_stem_end_idx(prelim_line_groups, med_h)
+        cand_printed_y1_max = max(
+            (b["box"][3] for g in prelim_line_groups[: prelim_end_idx + 1] for b in g),
+            default=y1_text,
+        )
+        has_solution_step_rows = any(
+            _SOLUTION_STEP_START_RE.match(_group_text(g)) for g in prelim_line_groups[prelim_end_idx + 1 :]
+        )
+
+        # 检测题目局部横线（排除插图内部坐标轴，限制在印刷题干带内，不向下越入解答区或下一题）
         ul_roi_y0 = max(0, y0 - 10)
-        ul_max_h = min(y1_text - y0 + 75, max(36, next_top - ul_roi_y0 - 2))
+        ul_y1_limit = cand_printed_y1_max + 50 if has_solution_step_rows or prelim_end_idx + 1 < len(prelim_line_groups) else y1_text + 75
+        ul_max_h = min(ul_y1_limit - ul_roi_y0, max(36, next_top - ul_roi_y0 - 2))
+        ul_roi_x0 = max(0, x0 - 20)
         ul_roi = [
-            max(0, x0 - 20),
+            ul_roi_x0,
             ul_roi_y0,
-            min(page_w - max(0, x0 - 20), max(x1 - x0 + 120, int(page_w * 0.72))),
-            min(page_h - ul_roi_y0, ul_max_h),
+            min(page_w - ul_roi_x0, max(x1 - x0 + 120, int(page_w * 0.72))),
+            min(page_h - ul_roi_y0, max(16, ul_max_h)),
         ]
         underlines = find_underlines(gray, ul_roi, figures=valid_figs)
 
         # 题型判定
+        prelim_stem = " ".join(b["text"] for b in printed_stem_blocks)
         has_choice_bracket = bool(
-            PAIRED_BRACKET_RE.search(raw_stem)
+            PAIRED_BRACKET_RE.search(prelim_stem)
             or OPEN_BRACKET_END_RE.search(stem_last_blk["text"])
+            or _TRAILING_NOISE_BRACKET_RE.search(stem_last_blk["text"])
+            or (_CJK_CHAR_RE.search(prelim_stem) and _TRAILING_HW_DOLLAR_RE.search(stem_last_blk["text"]))
             or hw_blk is not None
         )
-        is_last_q = qi == len(q_prelim) - 1
         has_single_opt_choice = len(opts) == 1 and (
-            bool(CHOICE_STEM_HINT_RE.search(raw_stem))
+            bool(CHOICE_STEM_HINT_RE.search(prelim_stem))
             or prev_qtype == "choice"
-            or (is_last_q and opts[0].startswith("A."))
+            or (qi == len(q_prelim) - 1 and opts[0].startswith("A."))
         )
-        # Q65 / Q10 图象选择题（无完整文本选项但含图内 A/B/C/D 标签或 B./C./D.）
-        has_fig_opts = len(my_figs) >= 2 and (len(opts) >= 1 or "结构" in raw_stem or "大致为" in raw_stem)
+        has_fig_opts = len(my_figs) >= 2
 
         if len(opts) >= 2 or has_choice_bracket or has_single_opt_choice or has_fig_opts:
             qtype = "choice"
-        elif "___" in raw_stem or len(underlines) > 0:
+        elif "___" in prelim_stem or len(underlines) > 0:
             qtype = "fill"
         else:
             qtype = "solution"
         prev_qtype = qtype
 
-        y1 = y1_text if qtype in ("choice", "fill") else max(y1_text, min(next_top - 10, y1_text + int(page_h * 0.16)))
+        # 对 fill 题：剥离中心落在横线书写带内的独立手写块，避免污染 clean_stem，并作为 handwriting_blocks 透传
+        hw_blocks_out: list[dict] = []
+        hw_solution_blocks: list[dict] = []
+        fill_stripped = False
+        if qtype == "fill" and underlines:
+            hw_fill_blocks, kept_fill_stem_blocks = [], []
+            for b in printed_stem_blocks:
+                on_ul = (
+                    not QNUM_RE.match(b["text"])
+                    and not _FILL_PUNCT_ONLY_RE.match(b["text"].strip())
+                    and any(
+                        (sx - 6) <= b["cx"] <= (ex + 6)
+                        and (sy - 46) <= b["cy"] <= min(sy + 4, sy + 10)
+                        and b["box"][0] >= sx - 20
+                        and b["box"][2] <= ex + 24
+                        and not (b is printed_stem_blocks[0] and b["box"][0] < sx - 6)
+                        for sx, sy, ex in underlines
+                    )
+                )
+                (hw_fill_blocks if on_ul else kept_fill_stem_blocks).append(b)
+            if hw_fill_blocks and kept_fill_stem_blocks:
+                printed_stem_blocks = kept_fill_stem_blocks
+                hw_blocks_out.extend({"box": b["box"], "text": b["text"]} for b in hw_fill_blocks)
+                fill_stripped = True
+
+        # 拼装干净题干文本（复用 prelim_line_groups 或在 fill 剥离后重分组）
+        line_groups = _group_blocks_into_lines(printed_stem_blocks, med_h) if fill_stripped else prelim_line_groups
+        printed_y1_max = max((b["box"][3] for b in printed_stem_blocks), default=y1_text)
+        if qtype == "solution" and line_groups:
+            printed_end_idx = prelim_end_idx
+            if printed_end_idx + 1 < len(line_groups):
+                hw_solution_blocks = [b for g in line_groups[printed_end_idx + 1 :] for b in g]
+                hw_blocks_out.extend({"box": b["box"], "text": b["text"]} for b in hw_solution_blocks)
+                line_groups = line_groups[: printed_end_idx + 1]
+                printed_stem_blocks = [b for g in line_groups for b in g]
+            printed_y1_max = max((b["box"][3] for g in line_groups for b in g), default=printed_y1_max)
+
+        for lg in line_groups:
+            stem_lines_txt.append(_group_text(lg))
+
+        is_cloze_q = False
+        if cloze_opt_row and pid and pid in passages and opts:
+            ctx = _extract_cloze_context(passages[pid], qno, is_cloze=True)
+            stem_lines_txt = [f"{qno}. {ctx}" if ctx else anchor_row["text"].strip()]
+            is_cloze_q = True
+
+        raw_stem = "\n".join(stem_lines_txt).strip() or f"{qno}."
+        clean_stem = re.sub(r"([（(])\s*[A-Ha-h]?\s*([）)])", r"\1 \2", raw_stem)
+        if OPEN_BRACKET_END_RE.search(clean_stem):
+            clean_stem = re.sub(r"[（(]\s*$", "（ ）", clean_stem)
+
+        if not pre_hw_letter:
+            for b in printed_stem_blocks:
+                inner_m = re.search(r"[（(]\s*([A-Ha-h])\s*[）)]", b["text"])
+                if inner_m:
+                    pre_hw_letter = inner_m.group(1).upper()
+                    break
+            if not pre_hw_letter and _CJK_CHAR_RE.search(raw_stem):
+                if tm := _TRAILING_HW_DOLLAR_RE.search(stem_last_blk["text"]):
+                    pre_hw_letter = tm.group(1).upper()
+
+        y1 = y1_text if qtype in ("choice", "fill") else max(y1_text, min(next_top - 10, y1_text + int(page_h * 0.30)))
 
         # 答题区 answer_bbox 精确定位
         ans_bbox = None
+        ans_bboxes: list[list[int | float]] | None = None
         if qtype == "choice":
-            # 1) 优先：题干右侧/槽内已定位的手写单字母块
             if hw_blk is not None:
                 hx0, hy0, hx1, hy1 = hw_blk["box"]
                 hcx = (hx0 + hx1) * 0.5
-                ans_bbox = [
-                    round(max(0, hcx - 55) * 1000 / page_w),
-                    round(max(0, hy0 - 16) * 1000 / page_h),
-                    round(min(page_w, hcx + 55) * 1000 / page_w),
-                    round(min(page_h, hy1 + 16) * 1000 / page_h),
-                ]
-            # 2) 次优：成对括号 （ ） 或行末半开左括号 （
+                ans_bbox = [max(0, hcx - 55), max(0, hy0 - 16), min(page_w, hcx + 55), min(page_h, hy1 + 16)]
             if ans_bbox is None:
                 for b in printed_stem_blocks:
-                    bm = PAIRED_BRACKET_RE.search(b["text"])
+                    lx0, ly0, lx1, ly1 = b["box"]
+                    bm = PAIRED_BRACKET_RE.search(b["text"]) or (
+                        _TRAILING_NOISE_BRACKET_RE.search(b["text"]) if b is stem_last_blk else None
+                    )
                     if bm:
-                        lx0, ly0, lx1, ly1 = b["box"]
-                        cx = lx0 + (lx1 - lx0) * (bm.start() + max(1, (bm.end() - bm.start()) / 2.0)) / max(1, len(b["text"]))
-                        ans_bbox = [
-                            round(max(0, cx - 55) * 1000 / page_w),
-                            round(max(0, ly0 - 16) * 1000 / page_h),
-                            round(min(page_w, cx + 55) * 1000 / page_w),
-                            round(min(page_h, ly1 + 16) * 1000 / page_h),
-                        ]
+                        sx0, sx1 = visual_span_x(lx0, lx1, b["text"], bm.start(), bm.end())
+                        cx = 0.5 * (sx0 + sx1)
+                        ans_bbox = [max(0, cx - 55), max(0, ly0 - 16), min(page_w, cx + 55), min(page_h, ly1 + 16)]
                         break
-                    om = OPEN_BRACKET_END_RE.search(b["text"])
-                    if om:
-                        lx0, ly0, lx1, ly1 = b["box"]
-                        ans_bbox = [
-                            round(max(0, lx1 - 15) * 1000 / page_w),
-                            round(max(0, ly0 - 16) * 1000 / page_h),
-                            round(min(page_w, lx1 + 98) * 1000 / page_w),
-                            round(min(page_h, ly1 + 16) * 1000 / page_h),
-                        ]
+                    if OPEN_BRACKET_END_RE.search(b["text"]):
+                        ans_bbox = [max(0, lx1 - 15), max(0, ly0 - 16), min(page_w, lx1 + 98), min(page_h, ly1 + 16)]
                         break
-            # 3) 再次：无括号选择题（如英语单选/完形），取题号左侧空白作答槽
+                    if b is stem_last_blk and _CJK_CHAR_RE.search(raw_stem) and (tm := _TRAILING_HW_DOLLAR_RE.search(b["text"])):
+                        sx0, sx1 = visual_span_x(lx0, lx1, b["text"], tm.start(), tm.end())
+                        cx = 0.5 * (sx0 + sx1)
+                        ans_bbox = [max(0, cx - 55), max(0, ly0 - 16), min(page_w, max(cx + 55, lx1 + 45)), min(page_h, ly1 + 16)]
+                        break
             if ans_bbox is None:
                 fx0, fy0, _, fy1 = anchor_row["blocks"][0]["box"]
-                if fx0 >= page_w * 0.055:
-                    ans_bbox = [
-                        round(max(0, fx0 - page_w * 0.085) * 1000 / page_w),
-                        round(max(0, fy0 - 12) * 1000 / page_h),
-                        round(max(24, fx0 - 4) * 1000 / page_w),
-                        round(min(page_h, fy1 + 20) * 1000 / page_h),
-                    ]
-        elif qtype == "fill":
-            if underlines:
-                # 优先选择与题干基线一致或紧贴题干下方的横线
-                stem_y1_max = max(b["box"][3] for b in printed_stem_blocks)
-                sx, sy, ex = min(
-                    underlines,
-                    key=lambda u: (0 if u[1] <= stem_y1_max + 55 else 1, abs(u[1] - stem_y1_max)),
+                left_slot = (
+                    [max(0, fx0 - page_w * 0.085), max(0, fy0 - 12), max(24, fx0 - 4), min(page_h, fy1 + 20)]
+                    if fx0 >= page_w * 0.055
+                    else None
                 )
-                h_box = 64 if (ex - sx) > 260 else 54
-                y_off = 52 if (ex - sx) > 260 else 44
-                ans_bbox = [
-                    round(sx * 1000 / page_w),
-                    round(max(0, sy - y_off) * 1000 / page_h),
-                    round(ex * 1000 / page_w),
-                    round(min(page_h, sy - y_off + h_box) * 1000 / page_h),
-                ]
-        elif qtype == "solution" and y1 > y1_text + 36:
-            ans_bbox = [
-                round(x0 * 1000 / page_w),
-                round(y1_text * 1000 / page_h),
-                round(min(page_w * 0.94, x1 + 120) * 1000 / page_w),
-                round(y1 * 1000 / page_h),
-            ]
+                if _CJK_CHAR_RE.search(raw_stem):
+                    sx1, sy0, sy1 = stem_last_blk["box"][2], stem_last_blk["box"][1], stem_last_blk["box"][3]
+                    right_tail = [max(0, sx1 - 12), max(0, sy0 - 14), min(page_w, sx1 + 135), min(page_h, sy1 + 14)]
+                    ans_bboxes = [right_tail] + ([left_slot] if left_slot is not None else [])
+                    ans_bbox = right_tail
+                else:
+                    ans_bbox = left_slot
+        elif qtype == "fill" and underlines:
+            stem_y1_max = max(b["box"][3] for b in printed_stem_blocks)
+            sx, sy, ex = min(underlines, key=lambda u: (0 if u[1] <= stem_y1_max + 55 else 1, abs(u[1] - stem_y1_max)))
+            h_box, y_off = (64, 52) if (ex - sx) > 260 else (54, 44)
+            ans_bbox = [sx, max(0, sy - y_off), ex, min(page_h, sy - y_off + h_box)]
+        elif qtype == "solution":
+            fig_y1_max = max((fy + fh for _, fy, _, fh in my_figs), default=0)
+            stem_bottom = max(printed_y1_max, fig_y1_max)
+            ans_y0 = min(stem_bottom, max(printed_y1_max, min(b["box"][1] for b in hw_solution_blocks) - 4)) if hw_solution_blocks else stem_bottom
+            if y1 > ans_y0 + 36:
+                ans_x1 = min(page_w * 0.94, max(x1 + 120, int(page_w * 0.72)))
+                for ofx, ofy, _, ofh in other_figs:
+                    if ofy < y1 and (ofy + ofh) > ans_y0 and ofx > x0 + 100:
+                        ans_x1 = min(ans_x1, ofx - 8)
+                ans_bbox = [x0, ans_y0, max(x0 + 60, ans_x1), y1]
 
-        # 题框精确收口：
-        # - 完形填空若成功定位到短文内嵌空位，bbox 设在短文空位子框，并保留双候选答题框 [短文空位框, 下方选项行左侧边距槽]
-        # - fill 填空题 right 取 max(text_x1, underline_ex) + 16（不强拉至 0.72*page_w），单行高 <48px 对称扩至 54px
+        # 题框精确收口
         cloze_loc = cloze_boxes_by_pid.get(pid or "", {}).get(qno) if is_cloze_q else None
         if cloze_loc is not None:
             (cbx0, cby0, cbx1, cby1), (cax0, cay0, cax1, cay1) = cloze_loc
-            q_bbox_norm = [
-                round(cbx0 * 1000 / page_w),
-                round(cby0 * 1000 / page_h),
-                round(cbx1 * 1000 / page_w),
-                round(cby1 * 1000 / page_h),
-            ]
-            cloze_ans_norm = [
-                round(cax0 * 1000 / page_w),
-                round(cay0 * 1000 / page_h),
-                round(cax1 * 1000 / page_w),
-                round(cay1 * 1000 / page_h),
-            ]
-            ans_bboxes_norm = [cloze_ans_norm]
-            if ans_bbox is not None:
-                ans_bboxes_norm.append(ans_bbox)
-            ans_bbox = cloze_ans_norm
+            q_bbox = [cbx0, cby0, cbx1, cby1]
+            cloze_ans = [cax0, cay0, cax1, cay1]
+            ans_bboxes = [cloze_ans] + ([ans_bbox] if ans_bbox is not None else [])
+            ans_bbox = cloze_ans
         else:
-            ans_bboxes_norm = None
             out_y0, out_y1 = y0, y1
             if qtype == "fill":
                 ul_ex_max = max((u[2] for u in underlines), default=x1)
                 out_x1 = min(page_w * 0.95, max(x1, ul_ex_max) + 16)
                 if (out_y1 - out_y0) < 48:
-                    cy_fill = 0.5 * (out_y0 + out_y1)
-                    out_y0 = max(0, int(round(cy_fill - 27)))
+                    out_y0 = max(0, int(round(0.5 * (out_y0 + out_y1) - 27)))
                     out_y1 = min(page_h, out_y0 + 54)
             elif is_cloze_q:
                 out_x1 = x1
             else:
                 out_x1 = min(page_w * 0.95, max(x1, int(page_w * 0.72)))
-            q_bbox_norm = [
-                round(x0 * 1000 / page_w),
-                round(out_y0 * 1000 / page_h),
-                round(out_x1 * 1000 / page_w),
-                round(out_y1 * 1000 / page_h),
-            ]
+            q_bbox = [x0, out_y0, out_x1, out_y1]
 
         q_entry = {
             "number": qno,
@@ -1725,27 +1613,25 @@ def build_freeform_page_from_lines(
             "stem": clean_stem,
             "options": opts or None,
             "passage_id": pid,
-            "bbox": q_bbox_norm,
+            "bbox": q_bbox,
             "answer_bbox": ans_bbox,
             "student_handwriting": pre_hw_letter,
             "is_blank": False if pre_hw_letter else None,
+            "handwriting_blocks": hw_blocks_out,
+            "printed_y1_max": int(printed_y1_max) if qtype == "solution" else None,
             "_first_x0": int(anchor_x0),
             "_pre_ocr_confident": bool(hw_blk is not None),
             "_skip_auto_fig": True,
+            "_skip_underline_scan": True,
         }
-        if ans_bboxes_norm is not None:
-            q_entry["answer_bboxes"] = ans_bboxes_norm
+        if ans_bboxes is not None:
+            q_entry["answer_bboxes"] = ans_bboxes
         if my_figs:
-            # 合并所有属于本题的插图外接框
-            fx0 = min(f[0] for f in my_figs)
-            fy0 = min(f[1] for f in my_figs)
-            fx1 = max(f[0] + f[2] for f in my_figs)
-            fy1 = max(f[1] + f[3] for f in my_figs)
             q_entry["figure_bbox"] = [
-                round(fx0 * 1000 / page_w),
-                round(fy0 * 1000 / page_h),
-                round(fx1 * 1000 / page_w),
-                round(fy1 * 1000 / page_h),
+                min(f[0] for f in my_figs),
+                min(f[1] for f in my_figs),
+                max(f[0] + f[2] for f in my_figs),
+                max(f[1] + f[3] for f in my_figs),
             ]
             q_entry["has_figure"] = True
 
@@ -1764,4 +1650,6 @@ def build_freeform_page_from_lines(
         warped,
         page_w,
         page_h,
+        gray=gray,
+        coords_normalized=False,
     )

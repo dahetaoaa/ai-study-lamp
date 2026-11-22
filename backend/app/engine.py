@@ -17,7 +17,8 @@ from app.vision.annotations import annotation_geometry
 from app.vision.autocapture import AutoDetector, answer_fingerprint, page_key, same_answers
 from app.vision.cropper import crop_answers
 from app.vision.matcher import project, quad
-from app.vision.page_ocr import PageOCRClient, freeform_fingerprint
+from app.vision.page_ocr import PageOCRClient, freeform_fingerprint_from_warped
+from app.vision.paper_rectify import rectify_paper
 from app.vision.stability import DetectionConfig
 
 
@@ -131,17 +132,24 @@ class Engine:
             if not match_checked:
                 match = await asyncio.to_thread(self.library.match, image) if self.library else None
             match_ms = self.detection_state.get("match_ms", 0) if match_checked else elapsed(match_start)
+            pre_rectified = None
             if match:
                 fingerprint = await asyncio.to_thread(answer_fingerprint, image, match)
             elif getattr(self.settings, "freeform_ocr_enabled", True):
-                fingerprint = await asyncio.to_thread(freeform_fingerprint, image)
+                pre_rectified = await asyncio.to_thread(rectify_paper, image)
+                fingerprint = await asyncio.to_thread(freeform_fingerprint_from_warped, pre_rectified[0])
             else:
                 fingerprint = None
             async with self.detector_lock:
                 self.stability.lock(image)
-            if match:
+            if match or fingerprint:
                 for old_id, old in reversed(self.captures.items()):
-                    if not old.get("match") or old.get("freeform") or page_key(old["match"]) != page_key(match):
+                    if not old.get("match"):
+                        continue
+                    if match:
+                        if old.get("freeform") or page_key(old["match"]) != page_key(match):
+                            continue
+                    elif not old.get("freeform"):
                         continue
                     if not await asyncio.to_thread(same_answers, fingerprint, old.get("fingerprint", [])):
                         continue
@@ -149,24 +157,13 @@ class Engine:
                     self.detection_state = {**self.detection_state, "stability": "locked", "reason": "duplicate"}
                     await self.session.emit({"type": "capture.reused", "capture_id": old_id, "source": source})
                     if self.recorder:
+                        pk = page_key(match or old["match"])
                         self.recorder.note("capture.reused", capture_id=old_id, source=source,
-                                           paper_id=page_key(match)[0], page_no=page_key(match)[1])
+                                           paper_id=pk[0], page_no=pk[1])
                     result = self.session.data["captures"].get(old_id, {}).get("grade_result", {})
                     if grade and old_id not in self.tasks and (not old["grade_started"] or result.get("error_uids")):
                         old["grade_started"] = False
                         self.spawn(old_id, self.grade(old_id))
-                    h, w = old["image"].shape[:2]
-                    return {"capture_id": old_id, "image_url": f"/api/captures/{old_id}.jpg",
-                            "width": w, "height": h, "reused": True}
-            elif fingerprint:
-                for old_id, old in reversed(self.captures.items()):
-                    if not old.get("freeform") or not old.get("match"):
-                        continue
-                    if not await asyncio.to_thread(same_answers, fingerprint, old.get("fingerprint", [])):
-                        continue
-                    self.captures.move_to_end(old_id)
-                    self.detection_state = {**self.detection_state, "stability": "locked", "reason": "duplicate"}
-                    await self.session.emit({"type": "capture.reused", "capture_id": old_id, "source": source})
                     h, w = old["image"].shape[:2]
                     return {"capture_id": old_id, "image_url": f"/api/captures/{old_id}.jpg",
                             "width": w, "height": h, "reused": True}
@@ -181,6 +178,7 @@ class Engine:
                 "jpeg": encoded.tobytes(),
                 "match": match,
                 "fingerprint": fingerprint,
+                "pre_rectified": pre_rectified,
                 "timings_ms": {"capture": elapsed(started), "match": match_ms},
                 "started": started,
                 "grade_started": False,
@@ -223,7 +221,12 @@ class Engine:
             timing("match", cap["timings_ms"].get("match", 0), capture_id=capture_id)
             if match is None and getattr(self.settings, "freeform_ocr_enabled", True):
                 await self.session.timeline("detect", "未命中入库模板，正在执行整页 OCR 与图题切分…")
-                free = await self.page_ocr.extract_page(cap["image"])
+                try:
+                    free = await self.page_ocr.extract_page(cap["image"], pre_rectified=cap.get("pre_rectified"))
+                except TypeError as exc:
+                    if "pre_rectified" not in str(exc):
+                        raise
+                    free = await self.page_ocr.extract_page(cap["image"])
                 if free is not None:
                     match = free
                     cap["freeform"] = True
@@ -477,26 +480,29 @@ class Engine:
                     ],
                 }
             )
-            parser = FirstLineParser()
-            messages = judge_messages(
-                question,
-                raw,
-                blank,
-                low_confidence=low,
-                question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
-            )
-            async for chunk in self.clients.stream(messages, **context):
-                data, text = parser.feed(chunk)
+            if blank and not low and question["type"] != "writing":
+                await verdict({"status": "blank", "student_display": ""}, "local")
+            else:
+                parser = FirstLineParser()
+                messages = judge_messages(
+                    question,
+                    raw,
+                    blank,
+                    low_confidence=low,
+                    question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
+                )
+                async for chunk in self.clients.stream(messages, **context):
+                    data, text = parser.feed(chunk)
+                    if data:
+                        await verdict(data, "cloud_llm")
+                    if text and not explained:
+                        text = text.lstrip()
+                    if text:
+                        explained += text
+                        await self.session.emit({"type": "question.explain_delta", **context, "delta": text})
+                data = parser.finish()
                 if data:
                     await verdict(data, "cloud_llm")
-                if text and not explained:
-                    text = text.lstrip()
-                if text:
-                    explained += text
-                    await self.session.emit({"type": "question.explain_delta", **context, "delta": text})
-            data = parser.finish()
-            if data:
-                await verdict(data, "cloud_llm")
         except (TimeoutError, httpx.TimeoutException):
             await self.session.error(
                 "CLOUD_LLM_TIMEOUT" if raw or blank else "HWR_TIMEOUT", "模型响应超时，请重试", **context

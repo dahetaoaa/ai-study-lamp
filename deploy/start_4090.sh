@@ -10,7 +10,7 @@ ASR_VLLM_BIN="${ASR_VLLM_BIN:-$DEFAULT_VLLM}"
 UV_BIN="${UV_BIN:-$(command -v uv || echo "$HOME/.local/bin/uv")}"
 local_or() { [ -d "$ROOT/models/$1" ] && echo "$ROOT/models/$1" || echo "$2"; }
 HWR_MODEL_PATH="${HWR_MODEL_PATH:-$(local_or Qwen3.5-2B Qwen/Qwen3.5-2B)}"
-OCR_MODEL_PATH="${OCR_MODEL_PATH:-$(local_or PaddleOCR-VL-1.5 PaddlePaddle/PaddleOCR-VL-1.5)}"
+OCR_MODEL_PATH="${OCR_MODEL_PATH:-$(local_or PaddleOCR-VL-1.6 PaddlePaddle/PaddleOCR-VL-1.6)}"
 ASR_MODEL_PATH="${ASR_MODEL_PATH:-$(local_or Qwen3-ASR-1.7B Qwen/Qwen3-ASR-1.7B)}"
 TTS_MODEL="${TTS_MODEL:-$(local_or Qwen3-TTS-12Hz-1.7B-CustomVoice Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)}"
 # 没有系统 gcc 时，Triton 用 ziglang 的 zig cc 编译（见 deploy/bin/cc）
@@ -53,19 +53,22 @@ wait_ready() {
 }
 
 # 密钥只由FastAPI读取项目.env；不在命令行和日志中展开。
-echo '启动手写识别 Qwen3.5-2B……'
+echo '启动手写识别 Qwen3.5-2B (FP8 + MTP)……'
 "$HWR_VLLM_BIN" serve "$HWR_MODEL_PATH" \
   --served-model-name Qwen3.5-2B --host 127.0.0.1 --port "$HWR_PORT" \
   --trust-remote-code --max-model-len 4096 --max-num-seqs 16 \
+  --quantization fp8_per_tensor \
+  --speculative-config '{"method":"mtp","num_speculative_tokens":1}' \
   --mm-processor-kwargs '{"max_pixels":524288}' --kv-cache-memory-bytes 1610612736 --gpu-memory-utilization 0.35 \
   >"$LOG_DIR/hwr.log" 2>&1 &
 pids+=("$!")
 wait_ready "${pids[0]}" "http://127.0.0.1:$HWR_PORT/health" '手写识别服务'
 
-echo '启动整页OCR与Spotting定位 PaddleOCR-VL-1.5……'
+echo '启动整页OCR与Spotting定位 PaddleOCR-VL-1.6 (FP8)……'
 "$OCR_VLLM_BIN" serve "$OCR_MODEL_PATH" \
-  --served-model-name PaddleOCR-VL-1.5 --host 127.0.0.1 --port "$OCR_PORT" \
+  --served-model-name PaddleOCR-VL-1.6 --host 127.0.0.1 --port "$OCR_PORT" \
   --max-model-len 4096 --max-num-seqs 4 --max-num-batched-tokens 4096 \
+  --quantization fp8_per_tensor \
   --no-enable-prefix-caching --mm-processor-cache-gb 0 \
   --gpu-memory-utilization 0.18 --kv-cache-memory-bytes 536870912 \
   >"$LOG_DIR/ocr.log" 2>&1 &
@@ -82,7 +85,7 @@ wait_ready "${pids[2]}" "http://127.0.0.1:$ASR_PORT/health" '语音识别服务'
 
 # 显式覆盖Mac .env中的云端HWR、OCR与CPU语音选项，但不改文件。
 export HWR_BASE_URL="http://127.0.0.1:$HWR_PORT/v1" HWR_MODEL=Qwen3.5-2B
-export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.5
+export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.6
 export HWR_API_KEY='' STT_PROVIDER=qwen3_asr STT_MODEL=Qwen3-ASR-1.7B
 export STT_BASE_URL="http://127.0.0.1:$ASR_PORT/v1" STT_DEVICE=cuda
 export TTS_PROVIDER="${TTS_PROVIDER:-qwen3_tts}" TTS_VOICE="${TTS_VOICE:-Vivian}"

@@ -63,7 +63,7 @@ def replay_untemplated_video(video_path: Path, frames_jsonl: Path, empty_lib: Te
 
 async def run_simulation(
     ocr_base_url: str = "http://127.0.0.1:8002/v1",
-    ocr_model: str = "PaddleOCR-VL-1.5",
+    ocr_model: str = "PaddleOCR-VL-1.6",
     hwr_base_url: str = "http://127.0.0.1:8001/v1",
     hwr_model: str = "Qwen3.5-2B",
 ):

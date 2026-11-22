@@ -122,7 +122,7 @@ def create_app(settings=None):
             "models": models,
             "templates_count": len(state.library.papers),
             "details": {
-                "ocr_vllm": "PaddleOCR-VL-1.5 (Spotting:) 线上常驻整页无模板OCR与题框提取" if models.get("ocr_vllm") else "未开启独立OCR服务时自动回退多模态VLM",
+                "ocr_vllm": f"{settings.ocr_model} (Spotting:) 线上常驻整页无模板OCR与题框提取" if models.get("ocr_vllm") else "未开启独立OCR服务时自动回退多模态VLM",
                 "freeform_ocr_enabled": settings.freeform_ocr_enabled,
                 "voice": "TTS可由TTS_WARMUP启动预热；失败标红但保留文字服务。远程STT不在后端加载。",
                 "tts_warmed": state.voice.tts.warmed,

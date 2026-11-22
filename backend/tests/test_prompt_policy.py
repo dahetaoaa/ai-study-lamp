@@ -75,10 +75,19 @@ async def test_engine_uses_cloud_not_template(low, blank, model_status, expected
     engine, session = make_engine(stream)
     engine.hwr.recognize.return_value = ("" if low else "B", low)
     result = await engine.grade_question("cap1", QUESTION, {**CROP, "is_blank": blank})
-    assert result == expected and len(calls) == 1
+    assert result == expected
     q = session.data["questions"]["q1"]
-    assert q["source"] == "cloud_llm"
-    assert q["reference_display"] == "A. 2" and q["explain_text"] == "实时解释"
+    if blank and not low:
+        assert len(calls) == 0
+        assert q["source"] == "local"
+        assert q["is_blank"] is True
+        assert q["explain_text"] == ""
+        event_types = [e["type"] for e in session.events]
+        assert event_types == ["question.ocr", "question.verdict", "question.explain_done"]
+    else:
+        assert len(calls) == 1
+        assert q["source"] == "cloud_llm"
+        assert q["reference_display"] == "A. 2" and q["explain_text"] == "实时解释"
     if low:
         assert calls[0]["识别不确定"] is True and calls[0]["未作答"] is False
         assert q["is_blank"] is False

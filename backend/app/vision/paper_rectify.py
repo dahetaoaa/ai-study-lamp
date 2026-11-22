@@ -1,4 +1,4 @@
-"""高精度纸面透视拉平与文本行微倾角精校（Lab 低频光照归一化 + RANSAC/Huber 四边拟合 + Deskew）。
+"""高精度纸面透视拉平与文本行微倾角精校（Lab 低频光照归一化 + 2轮 Huber IRLS 四边拟合 + Deskew）。
 
 提供生产级接口：
 - `detect_paper_quad(image)` -> `(quad_in_cam, paper_ratio)`
@@ -75,32 +75,24 @@ def _fallback_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
     return fallback_q, 0.96
 
 
-def _fit_line_ransac(pts: np.ndarray, iters: int = 120, thresh: float = 2.0) -> tuple[float, float, float, float] | None:
+def _fit_line_huber(pts: np.ndarray, thresh: float = 3.0) -> tuple[float, float, float, float] | None:
     if len(pts) < 8:
         return None
-    rng = np.random.default_rng(42)
-    best_inliers = None
-    best_cnt = -1
-    n = len(pts)
-    for _ in range(iters):
-        idx = rng.choice(n, size=2, replace=False)
-        p1, p2 = pts[idx[0]], pts[idx[1]]
-        v = p2 - p1
-        norm = float(np.hypot(v[0], v[1]))
-        if norm < 5.0:
-            continue
-        nx, ny = -v[1] / norm, v[0] / norm
-        dist = np.abs((pts[:, 0] - p1[0]) * nx + (pts[:, 1] - p1[1]) * ny)
-        inliers = dist < thresh
-        cnt = int(inliers.sum())
-        if cnt > best_cnt:
-            best_cnt = cnt
-            best_inliers = inliers
-    if best_inliers is None or best_cnt < 6:
+    pts32 = np.asarray(pts, dtype=np.float32)
+    pts32 = pts32[np.argsort(pts32[:, 0 if np.ptp(pts32[:, 0]) >= np.ptp(pts32[:, 1]) else 1])]
+    mid = len(pts32) // 2
+    p1, p2 = np.median(pts32[:mid], axis=0), np.median(pts32[mid:], axis=0)
+    v = p2 - p1
+    norm = float(np.hypot(v[0], v[1]))
+    if norm < 5.0:
         return None
-    in_pts = pts[best_inliers].astype(np.float32)
-    vx, vy, x0, y0 = cv2.fitLine(in_pts, cv2.DIST_HUBER, 0, 0.01, 0.01).flatten()
-    return float(vx), float(vy), float(x0), float(y0)
+    vx, vy, x0, y0 = float(v[0] / norm), float(v[1] / norm), float(p1[0]), float(p1[1])
+    for t in (thresh * 1.5, thresh):
+        inliers = pts32[np.abs((pts32[:, 0] - x0) * (-vy) + (pts32[:, 1] - y0) * vx) <= t]
+        if len(inliers) < 6:
+            return None
+        vx, vy, x0, y0 = [float(val) for val in cv2.fitLine(inliers, cv2.DIST_HUBER, 0, 0.01, 0.01).flatten()]
+    return vx, vy, x0, y0
 
 
 def _intersect_lines(
@@ -120,8 +112,8 @@ def _intersect_lines(
 def detect_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
     """高精度纸面四角检测：
     1) Lab 空间去字迹（L 闭运算）+ 低频光照归一化，消除桌面台灯明暗梯度；
-    2) 结合局部亮度差与中性低色度（a/b 偏白）+ 强梯度边缘阻隔，防止与邻近桌面/底纸粘连；
-    3) 沿粗框四边内法向搜寻“暗桌面 -> 亮纸面”单向梯度峰值点，RANSAC + Huber 拟合四条直线求交。
+    2) 结合局部亮度差与中性低色度（a/b 偏白）+ 强梯度边缘阻隔（p94），防止与邻近桌面/底纸粘连；
+    3) 沿粗框四边内法向搜寻“暗桌面 -> 亮纸面”单向梯度峰值点，2轮 Huber IRLS 拟合四条直线求交。
     """
     if image is None or not image.size:
         raise ValueError("输入图像为空")
@@ -161,7 +153,7 @@ def detect_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
     chroma_dist = np.hypot(a - a_ref, b - b_ref)
 
     white_score = (L_blur - bg_L) + 2.0 * (1.8 - chroma_dist)
-    edge_barrier = gmag > np.percentile(gmag, 88)
+    edge_barrier = gmag > np.percentile(gmag, 94)
     score_u8 = np.clip((white_score + 15.0) * 5.0, 0, 255).astype(np.uint8)
     _, mask = cv2.threshold(score_u8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     mask[edge_barrier] = 0
@@ -194,109 +186,59 @@ def detect_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
     hull = cv2.convexHull(cnt)
     init_q = order_quad(cv2.boxPoints(cv2.minAreaRect(hull)))
 
-    # 2b. A4 物理纵横比校验与侧暗/贴边截断恢复：
-    # 竖版试卷在侧向强光照衰减或画面贴边时，低频背景与梯度阻隔可能将纸面偏暗侧切断。
-    # 若主轮廓偏窄 (H/W > 1.48，标准 A4 为 1.414)，合并同色度侧向碎片并在 H/W > 1.58 时沿中性纸面列向外扩展。
+    # 2b. 若侧暗/贴边导致主轮廓仍显著偏窄 (H/W > 1.55)，沿中性低色度纸面列单次外扩恢复
     top_w = float(np.hypot(init_q[1][0] - init_q[0][0], init_q[1][1] - init_q[0][1]))
     bot_w = float(np.hypot(init_q[2][0] - init_q[3][0], init_q[2][1] - init_q[3][1]))
     left_h = float(np.hypot(init_q[3][0] - init_q[0][0], init_q[3][1] - init_q[0][1]))
     right_h = float(np.hypot(init_q[2][0] - init_q[1][0], init_q[2][1] - init_q[1][1]))
-    avg_w = 0.5 * (top_w + bot_w)
-    avg_h = 0.5 * (left_h + right_h)
-
+    avg_w, avg_h = 0.5 * (top_w + bot_w), 0.5 * (left_h + right_h)
+    need_w = max(0.0, avg_h / 1.414 - avg_w)
     border_pinned_edges: set[int] = set()
-    if avg_w > 20.0 and (avg_h / avg_w) > 1.48:
+    if avg_w > 20.0 and (avg_h / avg_w) > 1.55 and need_w > 8.0:
         main_mask = np.zeros((sh, sw), np.uint8)
         cv2.drawContours(main_mask, [cnt], -1, 1, -1)
-        paper_pixels = main_mask > 0
-        paper_cd_p90 = float(np.percentile(chroma_dist[paper_pixels], 90))
-        cd_tol = max(2.4, paper_cd_p90 + 0.7)
-        paper_L_med = float(np.median(L_blur[paper_pixels]))
-        bg_pixels = ~paper_pixels
-        desk_L_est = (
-            float(np.percentile(L_blur[bg_pixels], 35))
-            if int(np.count_nonzero(bg_pixels)) > 50
-            else paper_L_med - 40.0
-        )
-        l_floor = max(desk_L_est + 6.0, paper_L_med - 75.0)
-
-        target_w = avg_h / 1.414
-        need_w = max(0.0, target_w - avg_w)
-        bx, by, bw, bh = cv2.boundingRect(cnt)
-        pts_list = [cnt]
-        for c2 in contours:
-            if c2 is cnt or cv2.contourArea(c2) < 0.008 * sw * sh:
-                continue
-            x2, y2, w2, h2 = cv2.boundingRect(c2)
-            oy = max(0, min(by + bh, y2 + h2) - max(by, y2))
-            gap_x = max(0, max(bx, x2) - min(bx + bw, x2 + w2))
-            if oy >= 0.40 * min(bh, h2) and gap_x <= max(16.0, need_w * 1.25):
-                c2_mask = np.zeros((sh, sw), np.uint8)
-                cv2.drawContours(c2_mask, [c2], -1, 1, -1)
-                c2_px = c2_mask > 0
-                if float(np.median(chroma_dist[c2_px])) <= cd_tol and float(np.median(L_blur[c2_px])) >= l_floor:
-                    pts_list.append(c2)
-
-        if len(pts_list) > 1:
-            hull = cv2.convexHull(np.vstack(pts_list))
-            init_q = order_quad(cv2.boxPoints(cv2.minAreaRect(hull)))
-            top_w = float(np.hypot(init_q[1][0] - init_q[0][0], init_q[1][1] - init_q[0][1]))
-            bot_w = float(np.hypot(init_q[2][0] - init_q[3][0], init_q[2][1] - init_q[3][1]))
-            avg_w = 0.5 * (top_w + bot_w)
-            need_w = max(0.0, avg_h / 1.414 - avg_w)
-
-        if (avg_h / max(1.0, avg_w)) > 1.58 and need_w > 8.0:
-            y0_s = max(0, int(min(init_q[0][1], init_q[1][1]) + 0.1 * avg_h))
-            y1_s = min(sh, int(max(init_q[2][1], init_q[3][1]) - 0.1 * avg_h))
-            if y1_s > y0_s + 10:
-                best_side: int | None = None
-                best_span = 0
-                for side_dir in (1, -1):
-                    x_start = (
-                        int(round(0.5 * (init_q[1][0] + init_q[2][0])))
-                        if side_dir == 1
-                        else int(round(0.5 * (init_q[0][0] + init_q[3][0])))
-                    )
-                    if not (0 <= x_start < sw):
-                        continue
-                    prev_L = float(np.median(L_blur[y0_s:y1_s, x_start]))
-                    max_steps = int(round(need_w * 1.15))
-                    span = 0
-                    misses = 0
-                    for step in range(1, max_steps + 1):
-                        xc = x_start + side_dir * step
-                        if xc < 0 or xc >= sw:
-                            break
-                        col_cd = float(np.median(chroma_dist[y0_s:y1_s, xc]))
-                        col_L = float(np.median(L_blur[y0_s:y1_s, xc]))
-                        if col_cd <= cd_tol and col_L >= l_floor and col_L >= prev_L - 18.0:
-                            span = step
-                            misses = 0
-                            prev_L = 0.7 * prev_L + 0.3 * col_L
-                        else:
-                            misses += 1
-                            if misses >= 4:
-                                break
-                    if span > best_span:
-                        best_span = span
-                        best_side = side_dir
-                if best_side is not None and best_span >= max(8, int(need_w * 0.35)):
-                    if best_side == 1:
-                        ev_top, ev_bot = init_q[1] - init_q[0], init_q[2] - init_q[3]
-                        init_q[1] += (ev_top / max(1.0, float(np.hypot(ev_top[0], ev_top[1])))) * best_span
-                        init_q[2] += (ev_bot / max(1.0, float(np.hypot(ev_bot[0], ev_bot[1])))) * best_span
-                        if init_q[1][0] >= sw - 2.0 and init_q[2][0] >= sw - 2.0:
-                            border_pinned_edges.add(1)
+        paper_px = main_mask > 0
+        cd_tol = max(2.4, float(np.percentile(chroma_dist[paper_px], 90)) + 0.7)
+        paper_L = float(np.median(L_blur[paper_px]))
+        bg_px = ~paper_px
+        desk_L = float(np.percentile(L_blur[bg_px], 35)) if int(np.count_nonzero(bg_px)) > 50 else paper_L - 40.0
+        l_floor = max(desk_L + 6.0, paper_L - 75.0)
+        y0_s = max(0, int(min(init_q[0][1], init_q[1][1]) + 0.1 * avg_h))
+        y1_s = min(sh, int(max(init_q[2][1], init_q[3][1]) - 0.1 * avg_h))
+        if y1_s > y0_s + 10:
+            col_cd_all = np.median(chroma_dist[y0_s:y1_s, :], axis=0)
+            col_L_all = np.median(L_blur[y0_s:y1_s, :], axis=0)
+            best_side, best_span = None, 0
+            for side_dir in (1, -1):
+                x0_s = int(round(0.5 * (init_q[1][0] + init_q[2][0]) if side_dir == 1 else 0.5 * (init_q[0][0] + init_q[3][0])))
+                if not (0 <= x0_s < sw):
+                    continue
+                prev_L, span, misses = float(col_L_all[x0_s]), 0, 0
+                for step in range(1, int(round(need_w * 1.15)) + 1):
+                    xc = x0_s + side_dir * step
+                    if not (0 <= xc < sw):
+                        break
+                    if col_cd_all[xc] <= cd_tol and col_L_all[xc] >= l_floor and col_L_all[xc] >= prev_L - 18.0:
+                        span, misses, prev_L = step, 0, 0.7 * prev_L + 0.3 * float(col_L_all[xc])
                     else:
-                        ev_top, ev_bot = init_q[0] - init_q[1], init_q[3] - init_q[2]
-                        init_q[0] += (ev_top / max(1.0, float(np.hypot(ev_top[0], ev_top[1])))) * best_span
-                        init_q[3] += (ev_bot / max(1.0, float(np.hypot(ev_bot[0], ev_bot[1])))) * best_span
-                        if init_q[0][0] <= 1.0 and init_q[3][0] <= 1.0:
-                            border_pinned_edges.add(3)
-                    init_q[:, 0] = np.clip(init_q[:, 0], 0, sw - 1)
-                    init_q[:, 1] = np.clip(init_q[:, 1], 0, sh - 1)
+                        misses += 1
+                        if misses >= 4:
+                            break
+                if span > best_span:
+                    best_span, best_side = span, side_dir
+            if best_side is not None and best_span >= max(8, int(need_w * 0.35)):
+                pairs = ((1, 0), (2, 3)) if best_side == 1 else ((0, 1), (3, 2))
+                for idx_t, idx_f in pairs:
+                    ev = init_q[idx_t] - init_q[idx_f]
+                    init_q[idx_t] += (ev / max(1.0, float(np.hypot(ev[0], ev[1])))) * best_span
+                if best_side == 1 and init_q[1][0] >= sw - 2.0 and init_q[2][0] >= sw - 2.0:
+                    border_pinned_edges.add(1)
+                elif best_side == -1 and init_q[0][0] <= 1.0 and init_q[3][0] <= 1.0:
+                    border_pinned_edges.add(3)
+                init_q[:, 0] = np.clip(init_q[:, 0], 0, sw - 1)
+                init_q[:, 1] = np.clip(init_q[:, 1], 0, sh - 1)
 
-    # 3. 沿四边内法向向量化搜寻“暗桌面 -> 亮纸面”最强单向阶跃梯度，RANSAC + Huber 拟合直线
+    # 3. 沿四边内法向向量化搜寻“暗桌面 -> 亮纸面”最强单向阶跃梯度，2轮 Huber IRLS 拟合直线
     edges = [(0, 1), (1, 2), (2, 3), (3, 0)]
     fitted_lines: list[tuple[float, float, float, float] | None] = []
     band = max(14.0, 0.07 * min(sw, sh))
@@ -333,7 +275,7 @@ def detect_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
         keep = best_vals > 18.0
         if int(keep.sum()) >= 12:
             pts = np.stack([fx[keep, best_idx[keep]], fy[keep, best_idx[keep]]], axis=1).astype(np.float32)
-            fitted_lines.append(_fit_line_ransac(pts, iters=120, thresh=2.0))
+            fitted_lines.append(_fit_line_huber(pts))
         else:
             fitted_lines.append(None)
 

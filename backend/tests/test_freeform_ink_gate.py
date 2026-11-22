@@ -153,7 +153,7 @@ def test_parse_recognition_freeform_and_fusion():
     assert parse_recognition('{"student_raw":"（B）","low_confidence":false}', "choice", "stop", freeform=True) == ("B", False)
     assert parse_recognition('{"student_raw":"A. absent","low_confidence":false}', "choice", "stop", freeform=True) == ("", True)
     assert parse_recognition('{"student_raw":"试卷第8页，共11页","low_confidence":false}', "solution", "stop", freeform=True) == ("", False)
-    assert parse_recognition('{"student_raw":"故A错误；判别式大于0。故选C。","low_confidence":false}', "fill", "stop", freeform=True) == ("", False)
+    assert parse_recognition('{"student_raw":"判别式大于0","low_confidence":false}', "solution", "stop", freeform=True) == ("判别式大于0", False)
 
     # Fusion helper
     assert merge_freeform_choice_result("B", False, "C") == ("B", False)

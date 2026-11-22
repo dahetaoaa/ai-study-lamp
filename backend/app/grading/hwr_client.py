@@ -8,10 +8,9 @@ import unicodedata
 
 import httpx
 
+from app.vision.freeform_segmenter import FOOTER_RE
 
 _FREEFORM_CHOICE_BRACKET_RE = re.compile(r"^[（(]?\s*([A-Ha-h])\s*[）)]?$")
-_FREEFORM_FOOTER_RE = re.compile(r"(?:试卷\s*)?第\s*\d+\s*/\s*\d+\s*页|试卷第\s*\d+\s*页")
-_FREEFORM_LLM_SOLVE_RE = re.compile(r"故[选A-H]|错误[；;。]|正确[；;。]|判别式")
 
 
 def parse_recognition(content, qtype, finish_reason=None, *, freeform=False):
@@ -46,9 +45,8 @@ def parse_recognition(content, qtype, finish_reason=None, *, freeform=False):
     raw = unicodedata.normalize("NFKC", raw).strip()
     if len(raw) > 4000 or re.search(r"(.{1,16})\1{12,}", raw):
         return "", True
-    if freeform and raw:
-        if _FREEFORM_FOOTER_RE.search(raw) or (len(raw) > 10 and _FREEFORM_LLM_SOLVE_RE.search(raw)):
-            return "", False
+    if freeform and raw and FOOTER_RE.search(raw):
+        return "", False
     if qtype == "choice" and raw:
         if freeform:
             bm = _FREEFORM_CHOICE_BRACKET_RE.fullmatch(raw)
@@ -105,7 +103,7 @@ _FREEFORM_PROMPT = (
     '1. 若区域内没有清晰的学生手写笔迹（只有印刷汉字/英文/数字、空括号、空横线、表格线、印刷曲线或页脚），'
     '必须输出：{"student_raw":"","low_confidence":false}。没有手写时 low_confidence 必须为 false。\n'
     "2. 仅当确实看到手写笔迹但字迹潦草难以辨认时，才可将 low_confidence 设为 true。\n"
-    "3. 严禁输出印刷题干、选项、页脚或图形标注，严禁自己解题或解释。\n"
+    "3. 忽略划掉或涂黑的废笔迹，严禁输出印刷题干、选项、页脚或图形标注，严禁自己解题或解释。\n"
     "4. 选择题（choice）只输出单个大写手写选项字母（如 B），不要带括号；数学填空/解答题保留手写原步骤，不纠错。\n"
     '严格只输出JSON：{"student_raw":"...","low_confidence":false}。'
 )

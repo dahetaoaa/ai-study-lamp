@@ -1,5 +1,6 @@
 """首行 JSON 判题协议：结构化结果到达即落判，后续正文流式显示。"""
 
+import base64
 import json
 import re
 import unicodedata
@@ -135,7 +136,18 @@ def judge_messages(question, raw, blank, *, low_confidence=False, question_jpeg=
         "识别不确定": low_confidence,
     }
     payload = {k: v for k, v in payload.items() if v is not None}
+    text_content = json.dumps(payload, ensure_ascii=False)
+    if question_jpeg:
+        user_content: str | list[dict] = [
+            {"type": "text", "text": text_content},
+            {
+                "type": "image_url",
+                "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(question_jpeg).decode()},
+            },
+        ]
+    else:
+        user_content = text_content
     return [
         {"role": "system", "content": JUDGE_SYSTEM},
-        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        {"role": "user", "content": user_content},
     ]

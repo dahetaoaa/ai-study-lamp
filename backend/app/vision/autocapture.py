@@ -5,17 +5,14 @@ import cv2
 import numpy as np
 
 from app.vision.matcher import project, quad
-from app.vision.stability import DetectionConfig, Stability
+from app.vision.stability import DetectionConfig, Stability, small_gray
 
 
 def _center_edge_ratio(image: np.ndarray) -> float:
     """计算候选帧中心纸面区域的 Canny 边缘像素占比，用于剔除无印刷文字的空白过渡帧。"""
     if image is None or not image.size:
         return 0.0
-    h, w = image.shape[:2]
-    scale = min(1.0, 320.0 / max(h, w))
-    small = cv2.resize(image, (max(8, round(w * scale)), max(8, round(h * scale))), interpolation=cv2.INTER_AREA)
-    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    gray = small_gray(image)
     sh, sw = gray.shape
     center = gray[sh // 8 : max(sh // 8 + 1, sh * 7 // 8), sw // 8 : max(sw // 8 + 1, sw * 7 // 8)]
     edges = cv2.Canny(center, 60, 160)

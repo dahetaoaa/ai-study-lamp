@@ -29,7 +29,8 @@ def small_gray(frame):
         raise ValueError("没有有效相机帧")
     h, w = frame.shape[:2]
     scale = min(1, 320 / max(h, w))
-    return cv2.cvtColor(cv2.resize(frame, (max(8, round(w * scale)), max(8, round(h * scale)))), cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(frame, (max(8, round(w * scale)), max(8, round(h * scale))))
+    return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
 
 
 def difference(a, b):

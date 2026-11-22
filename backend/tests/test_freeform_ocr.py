@@ -53,7 +53,12 @@ async def fake_hwr(self, blocks, qtype, *, freeform=False):
 
 
 async def fake_judge_stream(self, messages, **context):
-    req = json.loads(messages[-1]["content"])
+    content = messages[-1]["content"]
+    if isinstance(content, list):
+        text_part = next(part["text"] for part in content if part.get("type") == "text")
+        req = json.loads(text_part)
+    else:
+        req = json.loads(content)
     if req["未作答"]:
         yield json.dumps({"status": "blank", "model_answer": "x_1=0, x_2=2", "student_display": ""}) + "\n"
         yield "本题考查因式分解法，令每个因式为 0 得 $x_1=0, x_2=2$。"
@@ -134,18 +139,39 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
     from app.grading.client import ModelClients
     from app.vision.page_ocr import PageOCRClient, merge_chunk_blocks
 
-    # 构造接近真实竖版 A4 的图像，含第 1 题手写 "B"、第 2 题空白横线
+    # 构造接近真实竖版 A4 的图像，含第 1 题手写 "B"、中部说明行、第 2 题空白横线
     img = np.full((1080, 1920, 3), 40, dtype=np.uint8)
     paper = np.full((1400, 1000, 3), 245, dtype=np.uint8)
-    cv2.putText(paper, "1. Equation x^2=1 (   )", (100, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
-    cv2.putText(paper, "B", (435, 260), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (25, 25, 25), 3)
-    cv2.putText(paper, "A. 1   B. -1   C. 0   D. 2", (120, 330), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (30, 30, 30), 2)
-    cv2.putText(paper, "2. Fill blank:", (100, 1060), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
-    cv2.line(paper, (340, 1070), (520, 1070), (30, 30, 30), 2)
+    cv2.putText(paper, "1. Equation x^2=1 (   )", (100, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
+    cv2.putText(paper, "B", (435, 180), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (25, 25, 25), 3)
+    cv2.putText(paper, "A. 1   B. -1   C. 0   D. 2", (120, 250), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (30, 30, 30), 2)
+    cv2.putText(paper, "Section II Fill in the blanks", (120, 720), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (30, 30, 30), 2)
+    cv2.putText(paper, "2. Fill blank:", (100, 1200), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
+    cv2.line(paper, (340, 1210), (520, 1210), (30, 30, 30), 2)
     src = np.float32([[0, 0], [1000, 0], [1000, 1400], [0, 1400]])
     dst = np.float32([[480, 40], [1420, 50], [1440, 1030], [460, 1020]])
     H = cv2.getPerspectiveTransform(src, dst)
     cv2.warpPerspective(paper, H, (1920, 1080), dst=img, borderMode=cv2.BORDER_TRANSPARENT)
+
+    from app.vision.page_ocr import SPOTTING_OVERLAP_HALF_PX, find_equal_ink_splits, rectify_paper
+
+    warped_ref, _, _, pw_ref, ph_ref = rectify_paper(img)
+    splits_ref = find_equal_ink_splits(warped_ref, num_chunks=3)
+    bounds_ref = [
+        (0, min(ph_ref, splits_ref[0] + SPOTTING_OVERLAP_HALF_PX)),
+        (max(0, splits_ref[0] - SPOTTING_OVERLAP_HALF_PX), min(ph_ref, splits_ref[1] + SPOTTING_OVERLAP_HALF_PX)),
+        (max(0, splits_ref[1] - SPOTTING_OVERLAP_HALF_PX), ph_ref),
+    ]
+
+    def _to_chunk_loc_y(warped_y: float, ci: int) -> int:
+        cy0, cy1 = bounds_ref[ci]
+        return max(0, min(995, int(round((warped_y - cy0) * 1000.0 / max(1, cy1 - cy0)))))
+
+    from app.vision.page_ocr import _resize_chunk_for_spotting
+
+    expected_hs = [
+        _resize_chunk_for_spotting(warped_ref[cy0:cy1, :])[2] for cy0, cy1 in bounds_ref
+    ]
 
     captured_payloads = []
 
@@ -161,20 +187,31 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
 
     async def fake_post(url, json=None, timeout=None, **kwargs):
         captured_payloads.append(json)
-        idx = len(captured_payloads)
-        if idx == 1:
-            # 上半块：返回 Q1 题干、手写 B、选项行及一条接近中缝的共享行
+        b64 = json["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
+        chunk_mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
+        ch = chunk_mat.shape[0]
+        ci = min(range(3), key=lambda k: abs(ch - expected_hs[k]))
+        if ci == 0:
+            y1a, y1b = _to_chunk_loc_y(190, 0), _to_chunk_loc_y(235, 0)
+            yo1, yo2 = _to_chunk_loc_y(280, 0), _to_chunk_loc_y(325, 0)
+            seam_y = _to_chunk_loc_y(splits_ref[0] - 10, 0)
             txt = (
-                "1. Equation x^2=1 (   )<|LOC_100|><|LOC_220|><|LOC_490|><|LOC_270|><|LOC_490|><|LOC_275|><|LOC_100|><|LOC_225|>\n"
-                "B<|LOC_430|><|LOC_218|><|LOC_465|><|LOC_270|><|LOC_465|><|LOC_274|><|LOC_430|><|LOC_222|>\n"
-                "A. 1   B. -1   C. 0   D. 2<|LOC_120|><|LOC_300|><|LOC_650|><|LOC_345|><|LOC_650|><|LOC_348|><|LOC_120|><|LOC_303|>\n"
-                "Shared seam line<|LOC_120|><|LOC_940|><|LOC_500|><|LOC_980|><|LOC_500|><|LOC_982|><|LOC_120|><|LOC_942|>"
+                f"1. Equation x^2=1 (   )<|LOC_100|><|LOC_{y1a}|><|LOC_490|><|LOC_{y1b}|><|LOC_490|><|LOC_{y1b + 3}|><|LOC_100|><|LOC_{y1a + 3}|>\n"
+                f"B<|LOC_430|><|LOC_{y1a}|><|LOC_465|><|LOC_{y1b}|><|LOC_465|><|LOC_{y1b + 3}|><|LOC_430|><|LOC_{y1a + 3}|>\n"
+                f"A. 1   B. -1   C. 0   D. 2<|LOC_120|><|LOC_{yo1}|><|LOC_650|><|LOC_{yo2}|><|LOC_650|><|LOC_{yo2 + 3}|><|LOC_120|><|LOC_{yo1 + 3}|>\n"
+                f"Shared seam line<|LOC_120|><|LOC_{seam_y - 20}|><|LOC_500|><|LOC_{seam_y}|><|LOC_500|><|LOC_{seam_y + 2}|><|LOC_120|><|LOC_{seam_y - 18}|>"
             )
             return FakeResp(txt)
-        # 下半块：包含重叠带上的 Shared seam line 与第 2 题
+        if ci == 2:
+            q2_top = _to_chunk_loc_y(1200 * (ph_ref / 1400.0) - 30, 2)
+            q2_bot = _to_chunk_loc_y(1200 * (ph_ref / 1400.0) + 18, 2)
+            txt = (
+                f"2. Fill blank:<|LOC_100|><|LOC_{q2_top}|><|LOC_320|><|LOC_{q2_bot}|><|LOC_320|><|LOC_{q2_bot + 3}|><|LOC_100|><|LOC_{q2_top + 3}|>"
+            )
+            return FakeResp(txt)
+        seam_y2 = _to_chunk_loc_y(splits_ref[0] - 10, 1)
         txt = (
-            "Shared seam line<|LOC_120|><|LOC_20|><|LOC_500|><|LOC_60|><|LOC_500|><|LOC_62|><|LOC_120|><|LOC_22|>\n"
-            "2. Fill blank:<|LOC_100|><|LOC_540|><|LOC_320|><|LOC_590|><|LOC_320|><|LOC_593|><|LOC_100|><|LOC_543|>"
+            f"Shared seam line<|LOC_120|><|LOC_{seam_y2 - 20}|><|LOC_500|><|LOC_{seam_y2}|><|LOC_500|><|LOC_{seam_y2 + 2}|><|LOC_120|><|LOC_{seam_y2 - 18}|>"
         )
         return FakeResp(txt)
 
@@ -200,26 +237,27 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
     match = asyncio.run(_run())
     assert match is not None
     assert match.ocr_source == "ocr_vllm:PaddleOCR-VL-1.5"
-    assert len(captured_payloads) == 2
+    assert len(captured_payloads) == 3
     for pl in captured_payloads:
-        assert pl["max_tokens"] == 1600
+        assert pl["max_tokens"] == 1200
         b64 = pl["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
         chunk_mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
-        assert chunk_mat.shape[1] == 784
+        assert chunk_mat.shape[1] == 980
         assert chunk_mat.shape[0] % 28 == 0
-        assert chunk_mat.shape[0] * chunk_mat.shape[1] <= 520_000
+        assert chunk_mat.shape[0] * chunk_mat.shape[1] <= 1_000_000
 
-    # 验证 merge_chunk_blocks 保留 poly 并对重叠行去重
+    # 验证 merge_chunk_blocks 保留 poly 与 raw_text 并对重叠行去重
     merged = merge_chunk_blocks(
         [
-            (0, 1000, [{"box": [100, 940, 400, 980], "poly": [[100, 940], [400, 940], [400, 980], [100, 980]], "text": "Shared seam line"}]),
-            (900, 1980, [{"box": [100, 40, 400, 80], "poly": [[100, 40], [400, 40], [400, 80], [100, 80]], "text": "Shared seam"}]),
+            (0, 1000, [{"box": [100, 940, 400, 980], "poly": [[100, 940], [400, 940], [400, 980], [100, 980]], "text": "Shared seam line", "raw_text": "Shared seam line"}]),
+            (900, 1980, [{"box": [100, 40, 400, 80], "poly": [[100, 40], [400, 40], [400, 80], [100, 80]], "text": "Shared seam", "raw_text": "Shared seam"}]),
         ],
         1400,
         1980,
     )
     assert len(merged) == 1
     assert merged[0]["text"] == "Shared seam line"
+    assert merged[0]["raw_text"] == "Shared seam line"
     assert merged[0]["poly"][0][1] == 940.0
 
     # 验证 Engine.grade_question 在 freeform 下跳过 is_blank=True 的 HWR 调用并融合选择题
@@ -284,8 +322,9 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
 
 
 def test_spotting_repetition_guard_and_retry(tmp_path):
-    """验证 Spotting 复读检测及单块触发 length/复读后的原图自愈重试。"""
+    """验证 Spotting 复读检测及单块触发 length/复读后的降宽/penalty 重试。"""
     import asyncio
+    import base64
     from unittest.mock import AsyncMock
 
     from app.grading.client import ModelClients
@@ -303,14 +342,25 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
     loop_txt = "8. 表格题<|LOC_100|><|LOC_100|><|LOC_300|><|LOC_100|><|LOC_300|><|LOC_130|><|LOC_100|><|LOC_130|>\n"
     loop_txt += "\n".join(f"\\( x_{i} \\)" for i in range(1, 8))
     assert has_spotting_repetition(loop_txt) is True
-    assert has_spotting_repetition("1. 正常行<|LOC_10|><|LOC_10|><|LOC_20|><|LOC_10|><|LOC_20|><|LOC_20|><|LOC_10|><|LOC_20|>", finish_reason="length") is True
+    assert (
+        has_spotting_repetition(
+            "1. 正常行<|LOC_10|><|LOC_10|><|LOC_20|><|LOC_10|><|LOC_20|><|LOC_20|><|LOC_10|><|LOC_20|>",
+            finish_reason="length",
+        )
+        is True
+    )
 
-    # 3. 构造竖版试卷图（使上下分块高度明显不同），验证 chunk 0 触发复读后仅重试 chunk 0
+    # 3. 构造三段不同水平位置标识的竖版试卷图，验证 batch=3 下 chunk 0 触发复读后仅重试 chunk 0
     warped = np.full((1940, 1400, 3), 245, dtype=np.uint8)
-    # 在下半区绘制文本占位条，使 find_blank_split_y 稳定落在 ~820 附近（chunk0 较矮、chunk1 较高）
-    cv2.rectangle(warped, (150, 1100), (1200, 1800), (60, 60, 60), -1)
+    for y in range(120, 420, 45):
+        cv2.line(warped, (100, y), (360, y), (50, 50, 50), 3)  # 左栏标记 chunk 0
+    for y in range(760, 1080, 45):
+        cv2.line(warped, (540, y), (820, y), (50, 50, 50), 3)  # 中栏标记 chunk 1
+    for y in range(1380, 1780, 45):
+        cv2.line(warped, (960, y), (1260, y), (50, 50, 50), 3)  # 右栏标记 chunk 2
+
     chunk0_calls = {"n": 0}
-    chunk1_calls = {"n": 0}
+    other_calls = {"n": 0}
 
     class FakeResp:
         def __init__(self, text, finish_reason="stop"):
@@ -324,27 +374,31 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
             return {"choices": [{"message": {"content": self._text}, "finish_reason": self._finish}]}
 
     async def fake_post(url, json=None, timeout=None, **kwargs):
-        import base64
-
         b64 = json["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
         chunk_mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
-        is_top_chunk = chunk_mat.shape[0] < 580
-        if is_top_chunk:
+        cw = chunk_mat.shape[1]
+        in_left = (chunk_mat[:, : int(cw * 0.28)] < 150).any()
+        in_mid = (chunk_mat[:, int(cw * 0.36) : int(cw * 0.62)] < 150).any()
+        if in_left:
             chunk0_calls["n"] += 1
-            if chunk0_calls["n"] == 1:
-                # 第一次 chunk 0 模拟自回归复读截断
+            if json.get("repetition_penalty") is None and chunk_mat.shape[1] == 980:
                 return FakeResp(loop_txt, finish_reason="length")
-            # 第二次为 chunk 0 原图重试，正常返回第 8、9 题
+            assert json.get("repetition_penalty") == 1.02
+            assert chunk_mat.shape[1] == 840
             return FakeResp(
                 "8. 选择题（ ）<|LOC_120|><|LOC_100|><|LOC_500|><|LOC_100|><|LOC_500|><|LOC_140|><|LOC_120|><|LOC_140|>\n"
-                "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_160|><|LOC_600|><|LOC_160|><|LOC_600|><|LOC_200|><|LOC_140|><|LOC_200|>\n"
-                "9. 第二题（ ）<|LOC_120|><|LOC_300|><|LOC_500|><|LOC_300|><|LOC_500|><|LOC_340|><|LOC_120|><|LOC_340|>\n"
-                "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_360|><|LOC_600|><|LOC_360|><|LOC_600|><|LOC_400|><|LOC_140|><|LOC_400|>",
+                "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_160|><|LOC_600|><|LOC_160|><|LOC_600|><|LOC_200|><|LOC_140|><|LOC_200|>",
                 finish_reason="stop",
             )
-        chunk1_calls["n"] += 1
+        other_calls["n"] += 1
+        if in_mid:
+            return FakeResp(
+                "9. 第二题（ ）<|LOC_120|><|LOC_200|><|LOC_500|><|LOC_200|><|LOC_500|><|LOC_240|><|LOC_120|><|LOC_240|>\n"
+                "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_260|><|LOC_600|><|LOC_260|><|LOC_600|><|LOC_300|><|LOC_140|><|LOC_300|>",
+                finish_reason="stop",
+            )
         return FakeResp(
-            "11. 填空题<|LOC_120|><|LOC_120|><|LOC_500|><|LOC_120|><|LOC_500|><|LOC_160|><|LOC_120|><|LOC_160|>",
+            "11. 填空题<|LOC_120|><|LOC_200|><|LOC_500|><|LOC_200|><|LOC_500|><|LOC_240|><|LOC_120|><|LOC_240|>",
             finish_reason="stop",
         )
 
@@ -361,8 +415,226 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
 
     paper, page, crops = asyncio.run(_run())
     assert chunk0_calls["n"] == 2
-    assert chunk1_calls["n"] == 1
+    assert other_calls["n"] == 2
     assert page is not None
     nums = [str(q["number"]) for q in page["questions"]]
     assert nums == ["8", "9", "11"]
+
+
+def test_equal_ink_splits_pre_rectified_and_table_recognition(tmp_path):
+    """验证 find_equal_ink_splits、pre_rectified 透传、指纹复用、向后兼容及局部 Table Recognition Markdown 还原。"""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.grading.client import ModelClients
+    from app.vision.page_ocr import (
+        PageOCRClient,
+        find_equal_ink_splits,
+        freeform_fingerprint,
+        freeform_fingerprint_from_warped,
+        rectify_paper,
+    )
+
+    # 1. 构造含二维闭合表格的试卷（上方标题，中间 2x8 表格在第 8 题内，下方第 9 题）
+    paper = np.full((1800, 1400, 3), 245, dtype=np.uint8)
+    cv2.putText(paper, "8. Table question:", (140, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2)
+    # 2x8 闭合表格框 (x=180..1060, y=200..320)
+    cv2.rectangle(paper, (180, 200), (1060, 320), (25, 25, 25), 2)
+    cv2.line(paper, (180, 260), (1060, 260), (25, 25, 25), 2)
+    for col_x in range(290, 1060, 110):
+        cv2.line(paper, (col_x, 200), (col_x, 320), (25, 25, 25), 2)
+    cv2.putText(paper, "9. Another text line", (140, 1050), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2)
+    cv2.putText(paper, "10. Bottom text line", (140, 1550), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2)
+
+    splits3 = find_equal_ink_splits(paper, num_chunks=3)
+    assert len(splits3) == 2
+    assert 0 < splits3[0] < splits3[1] < 1800
+    assert find_equal_ink_splits(paper, num_chunks=1) == []
+
+    # 2. 验证 pre_rectified 透传与 freeform_fingerprint_from_warped 一致性
+    img = np.full((1080, 1920, 3), 40, dtype=np.uint8)
+    src = np.float32([[0, 0], [1400, 0], [1400, 1800], [0, 1800]])
+    dst = np.float32([[480, 40], [1420, 50], [1440, 1030], [460, 1020]])
+    H = cv2.getPerspectiveTransform(src, dst)
+    cv2.warpPerspective(paper, H, (1920, 1080), dst=img, borderMode=cv2.BORDER_TRANSPARENT)
+
+    rect_res = rectify_paper(img)
+    fp_img = freeform_fingerprint(img)
+    fp_warped = freeform_fingerprint_from_warped(rect_res[0])
+    assert len(fp_img) == len(fp_warped) == 16
+    assert all(np.array_equal(a, b) for a, b in zip(fp_img, fp_warped))
+
+    # 3. 验证 extract_page(pre_rectified=...) 跳过 rectify_paper，并在检测到闭合表格时触发 Table Recognition
+    calls = []
+
+    class FakeResp:
+        def __init__(self, text):
+            self._text = text
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": self._text}, "finish_reason": "stop"}]}
+
+    async def fake_post(url, json=None, timeout=None, **kwargs):
+        prompt_txt = json["messages"][0]["content"][1]["text"]
+        calls.append(prompt_txt)
+        if prompt_txt == "Table Recognition:":
+            return FakeResp(
+                "<fcel>x<fcel>\\(\\cdots\\)<fcel>-2<fcel>-1<fcel>0<fcel>1<fcel>2<fcel>\\(\\cdots\\)<nl>"
+                "<fcel>y<fcel>\\(\\cdots\\)<fcel>m<fcel>-2<fcel>-2<fcel>0<fcel>4<fcel>\\(\\cdots\\)<nl>"
+            )
+        # 仅在第一次 chunk 返回全部文本（单 chunk 测试 ocr_parallel_chunks=1）
+        return FakeResp(
+            "8. 已知下表:<|LOC_100|><|LOC_80|><|LOC_400|><|LOC_80|><|LOC_400|><|LOC_105|><|LOC_100|><|LOC_105|>\n"
+            "x ... -2 -1 0 1 2 ...<|LOC_130|><|LOC_115|><|LOC_740|><|LOC_115|><|LOC_740|><|LOC_140|><|LOC_130|><|LOC_140|>\n"
+            "y ... m -2 -2 0 4 ...<|LOC_130|><|LOC_145|><|LOC_740|><|LOC_145|><|LOC_740|><|LOC_170|><|LOC_130|><|LOC_170|>\n"
+            "求 m 值<|LOC_100|><|LOC_180|><|LOC_300|><|LOC_180|><|LOC_300|><|LOC_205|><|LOC_100|><|LOC_205|>\n"
+            "9. 第二题计算 x+1=2<|LOC_100|><|LOC_560|><|LOC_450|><|LOC_560|><|LOC_450|><|LOC_600|><|LOC_100|><|LOC_600|>"
+        )
+
+    settings = Settings(
+        _env_file=None,
+        templates_dir=tmp_path,
+        ocr_model="PaddleOCR-VL-1.5",
+        freeform_ocr_enabled=True,
+        freeform_ocr_provider="ocr_vllm",
+    )
+    # 模拟 ocr_parallel_chunks=1 向后兼容
+    ns_settings = SimpleNamespace(**settings.model_dump(), ocr_parallel_chunks=1)
+    clients = ModelClients(settings)
+    clients.settings = ns_settings
+    clients.health["ocr_vllm"] = True
+    clients.http.post = AsyncMock(side_effect=fake_post)
+
+    # 传入手绘正放原图 paper 作为 pre_rectified（避免透视缩放模糊表格细线）
+    pre_rect = (paper, np.eye(3, dtype=np.float32), None, 1400, 1800)
+
+    async def _run():
+        try:
+            ocr_client = PageOCRClient(clients)
+            with patch("app.vision.page_ocr.rectify_paper", side_effect=AssertionError("should not call rectify_paper")):
+                return await ocr_client.extract_page(img, pre_rectified=pre_rect)
+        finally:
+            await clients.http.aclose()
+
+    match = asyncio.run(_run())
+    assert match is not None
+    assert calls == ["Spotting:", "Table Recognition:"]
+    qs = {str(q["number"]): q for q in match.template.page["questions"]}
+    assert qs["8"]["has_diagram"] is True
+    assert "| x | $\\cdots$ | -2 | -1 | 0 | 1 | 2 | $\\cdots$ |" in qs["8"]["stem"]
+    assert "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |" in qs["8"]["stem"]
+    assert "| y | $\\cdots$ | m | -2 | -2 | 0 | 4 | $\\cdots$ |" in qs["8"]["stem"]
+    assert "求 m 值" in qs["8"]["stem"]
+    assert qs["9"]["has_diagram"] is False
+
+
+def test_single_line_tail_repetition_early_stop_and_retry(tmp_path):
+    """验证未换行尾行超长/连续重复字符早停，以及流式 SSE 无换行复读立即断流并重试。"""
+    import asyncio
+    import base64
+
+    from app.grading.client import ModelClients
+    from app.vision.page_ocr import (
+        PageOCRClient,
+        _cleanup_spotting_blocks_for_segmenter,
+        has_spotting_repetition,
+    )
+
+    # 1. has_spotting_repetition 对未换行尾行实时检测（含短周期 1~12 字符循环早停）
+    assert has_spotting_repetition("1. 填空 " + "_" * 10, partial=True) is False
+    assert has_spotting_repetition("1. 填空 " + "_" * 24, partial=True) is True
+    assert has_spotting_repetition("1. 填空 " + "-" * 24, partial=True) is True
+    assert has_spotting_repetition(' " ' * 12, partial=True) is True
+    assert has_spotting_repetition("".join(f"w{i} " for i in range(60)), partial=True) is False
+    assert has_spotting_repetition("".join(f"w{i} " for i in range(70)) + "<|LOC_10|>", partial=True) is False
+
+    # 2. _cleanup_spotting_blocks_for_segmenter 仅保留 HTML 实体反转义
+    cleaned = _cleanup_spotting_blocks_for_segmenter(
+        [{"box": [0, 0, 100, 30], "text": "x &lt; 2 &amp; y &gt; 0"}]
+    )
+    assert cleaned[0]["text"] == "x < 2 & y > 0"
+
+    # 3. 流式 SSE 连续吐出未换行下划线复读时立即早停并走降宽+penalty重试
+    warped = np.full((800, 1000, 3), 245, dtype=np.uint8)
+    for y in range(100, 720, 100):
+        cv2.putText(warped, f"1. Line {y}", (100, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (30, 30, 30), 2)
+
+    stream_calls: list[dict] = []
+    chunks_consumed_first_call = {"n": 0}
+
+    class FakeStreamResp:
+        def __init__(self, lines, track_count=False):
+            self._lines = lines
+            self._track = track_count
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        async def aiter_lines(self):
+            for ln in self._lines:
+                if self._track:
+                    chunks_consumed_first_call["n"] += 1
+                yield ln
+
+    def fake_stream(method, url, json=None, timeout=None, **kwargs):
+        stream_calls.append(json)
+        b64 = json["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
+        mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
+        if json.get("repetition_penalty") is None:
+            assert mat.shape[1] == 980
+            deltas = ["1. 填空题 ", "________", "________", "________", "________", "________", "________"]
+            lines = [
+                f'data: {json_mod.dumps({"choices": [{"delta": {"content": d}}]})}'
+                for d in deltas
+            ]
+            lines.append("data: [DONE]")
+            return FakeStreamResp(lines, track_count=True)
+        assert json.get("repetition_penalty") == 1.02
+        assert mat.shape[1] == 840
+        ok_txt = "1. 填空题 ______<|LOC_100|><|LOC_100|><|LOC_600|><|LOC_100|><|LOC_600|><|LOC_140|><|LOC_100|><|LOC_140|>"
+        return FakeStreamResp(
+            [
+                f'data: {json_mod.dumps({"choices": [{"delta": {"content": ok_txt}, "finish_reason": "stop"}]})}',
+                "data: [DONE]",
+            ]
+        )
+
+    from types import SimpleNamespace
+
+    json_mod = json
+    settings = Settings(
+        _env_file=None,
+        templates_dir=tmp_path,
+        ocr_model="PaddleOCR-VL-1.6",
+        freeform_ocr_enabled=True,
+    )
+    clients = ModelClients(settings)
+    clients.settings = SimpleNamespace(**settings.model_dump(), ocr_parallel_chunks=1)
+    clients.http.stream = fake_stream
+
+    async def _run():
+        try:
+            ocr_client = PageOCRClient(clients)
+            return await ocr_client._call_ocr_vllm("", warped, 1000, 800)
+        finally:
+            await clients.http.aclose()
+
+    paper, page, crops = asyncio.run(_run())
+    assert len(stream_calls) == 2
+    # 首条在第 3 个 delta（累计 16 个 '_'，命中短周期复读）处即中断，未消费完后面 4 个 chunk 与 [DONE]
+    assert chunks_consumed_first_call["n"] == 3
+    assert page is not None
+    assert len(page["questions"]) == 1
+    assert page["questions"][0]["number"] == "1"
+
 

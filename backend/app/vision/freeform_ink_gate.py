@@ -26,14 +26,15 @@ _SINGLE_HW_LETTER_RE = re.compile(r"^[A-Ha-h]$")
 _PRINTED_SHORT_TOKEN_RE = re.compile(r"^(?:\d{1,3}[.．]?|[?？!！。，,;；:：\"'“”‘’]+)$")
 _CJK_RE = re.compile(r"[一-鿿]")
 _BRACKET_SPAN_RE = re.compile(r"[（(]\s*[A-Ha-h]?\s*[）)]")
-_OPEN_BRACKET_TAIL_RE = re.compile(r"[（(]\s*$")
+_TRAILING_NOISE_BRACKET_RE = re.compile(r"[（(]\s*\$\s*[^$=<>]{1,6}\s*\$\s*[）)]\s*$")
+_OPEN_BRACKET_TAIL_RE = re.compile(r"[（(]\s*$|\s*\$\s*[A-Ha-h]\s*\$\s*$")
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=64)
 def _line_kernels(length: int) -> tuple[np.ndarray, ...]:
-    """预计算并缓存 -15°~+15° 直线开运算核，消除微倾斜下划线残留。"""
+    """预计算并缓存 -4°~+4° 直线开运算核（paper_rectify 已将纸张旋正至 <0.35°）。"""
     kernels: list[np.ndarray] = []
-    for deg in (-15, -10, -5, 0, 5, 10, 15):
+    for deg in (-4, 0, 4):
         rad = math.radians(deg)
         dx = math.cos(rad) * (length * 0.5)
         dy = math.sin(rad) * (length * 0.5)
@@ -75,16 +76,38 @@ def is_single_handwriting_letter_box(blk: dict | list | tuple, page_w: int) -> b
     return bool(_SINGLE_HW_LETTER_RE.fullmatch(t_unwrapped)) and (bx1 - bx0) < page_w * 0.08
 
 
+def _visual_text_weight(sub: str) -> float:
+    """按印刷视觉宽度估算字符串前缀权重（消除 LaTeX 语法符对字符比例定位的拉伸）。"""
+    vis = re.sub(r"\\[a-zA-Z]+", "X", sub)
+    vis = re.sub(r"[$^{}_]", "", vis)
+    vis = re.sub(r"\s+", " ", vis)
+    return sum(
+        2.0 if ("一" <= c <= "鿿" or "＀" <= c <= "￯") else (0.5 if c == " " else 1.0)
+        for c in vis
+    )
+
+
+def visual_span_x(bx0: float, bx1: float, text: str, start: int, end: int) -> tuple[float, float]:
+    """根据视觉宽度权重将 text[start:end] 映射回框内 [x0, x1] 像素区间。"""
+    tot = _visual_text_weight(text)
+    if tot <= 0:
+        n = max(1, len(text))
+        return bx0 + (bx1 - bx0) * (start / n), bx0 + (bx1 - bx0) * (end / n)
+    w0 = _visual_text_weight(text[:start])
+    w1 = _visual_text_weight(text[:end])
+    return bx0 + (bx1 - bx0) * (w0 / tot), bx0 + (bx1 - bx0) * (w1 / tot)
+
+
 def _printed_erase_spans(box: list[int], text: str) -> list[list[int]]:
     """计算一个印刷 OCR 框中应当抹除的矩形区间；含括号的题干只抹除括号外侧印刷文字。"""
     bx0, by0, bx1, by1 = box
     if not text:
         return [[bx0 - 2, by0 - 2, bx1 + 2, by1 + 2]]
-    bm = _BRACKET_SPAN_RE.search(text)
+    bm = _BRACKET_SPAN_RE.search(text) or _TRAILING_NOISE_BRACKET_RE.search(text)
     if bm:
-        n_chars = max(1, len(text))
-        left_x1 = int(bx0 + (bx1 - bx0) * (bm.start() / n_chars))
-        right_x0 = int(bx0 + (bx1 - bx0) * (bm.end() / n_chars))
+        sx0, sx1 = visual_span_x(bx0, bx1, text, bm.start(), bm.end())
+        left_x1 = int(sx0) - 2
+        right_x0 = int(sx1) + 2
         spans: list[list[int]] = []
         if left_x1 > bx0 + 2:
             spans.append([bx0 - 2, by0 - 2, left_x1, by1 + 2])
@@ -93,12 +116,82 @@ def _printed_erase_spans(box: list[int], text: str) -> list[list[int]]:
         return spans
     om = _OPEN_BRACKET_TAIL_RE.search(text)
     if om:
-        n_chars = max(1, len(text))
-        left_x1 = int(bx0 + (bx1 - bx0) * (om.start() / n_chars))
+        sx0, _ = visual_span_x(bx0, bx1, text, om.start(), om.end())
+        left_x1 = int(sx0) - 2
         if left_x1 > bx0 + 2:
             return [[bx0 - 2, by0 - 2, left_x1, by1 + 2]]
         return []
     return [[bx0 - 2, by0 - 2, bx1 + 2, by1 + 2]]
+
+
+def _box_overlaps_any(box: list[int], targets: list[list[int]]) -> bool:
+    bx0, by0, bx1, by1 = box
+    bcx = 0.5 * (bx0 + bx1)
+    bcy = 0.5 * (by0 + by1)
+    area_b = max(1.0, float((bx1 - bx0) * (by1 - by0)))
+    for tx0, ty0, tx1, ty1 in targets:
+        if (tx0 - 4) <= bcx <= (tx1 + 4) and (ty0 - 4) <= bcy <= (ty1 + 4):
+            return True
+        ix0, iy0 = max(bx0, tx0), max(by0, ty0)
+        ix1, iy1 = min(bx1, tx1), min(by1, ty1)
+        if ix1 > ix0 and iy1 > iy0:
+            inter = float((ix1 - ix0) * (iy1 - iy0))
+            area_t = max(1.0, float((tx1 - tx0) * (ty1 - ty0)))
+            if inter / min(area_b, area_t) >= 0.45:
+                return True
+    return False
+
+
+def _is_top_or_bottom_border_ocr(box: list[int], y0: int, y1: int, printed_y1_max: int | None) -> bool:
+    """判断 OCR 框是否为作答区边缘处与印刷题干/下一题重叠的已知印刷行。"""
+    if printed_y1_max is not None and box[3] <= printed_y1_max + 4:
+        return True
+    if box[1] < y0 - 2 and box[3] <= y0 + 36:
+        return True
+    if box[3] > y1 + 2 and box[1] >= y1 - 36:
+        return True
+    return False
+
+
+def _should_erase_printed_ocr_box(
+    box: list[int],
+    text: str,
+    is_hw_letter: bool,
+    region_xyxy: list[int],
+    *,
+    is_math_steps: bool,
+    printed_y1_max: int | None,
+    handwriting_boxes: list[list[int]] | None,
+    border_y_ref: tuple[int, int] | None = None,
+    narrow_max_w: float = 0.0,
+    keep_x_span: tuple[int, int] | None = None,
+) -> bool:
+    """判断 OCR 框是否应作为印刷体在区域内擦除（保留手写单字母、已知手写块与误识窄框）。"""
+    rx0, ry0, rx1, ry1 = region_xyxy
+    if is_hw_letter:
+        return False
+    if box[2] <= rx0 or box[0] >= rx1 or box[3] <= ry0 or box[1] >= ry1:
+        return False
+    if handwriting_boxes and _box_overlaps_any(box, handwriting_boxes):
+        return False
+    if is_math_steps:
+        by0, by1 = border_y_ref if border_y_ref is not None else (ry0, ry1)
+        return _is_top_or_bottom_border_ocr(box, by0, by1, printed_y1_max)
+    t_clean = text.strip().strip("$").strip()
+    if (
+        (box[2] - box[0]) < narrow_max_w
+        and t_clean
+        and not _PRINTED_SHORT_TOKEN_RE.fullmatch(t_clean)
+        and not _CJK_RE.search(t_clean)
+    ):
+        bcx = 0.5 * (box[0] + box[2])
+        bcy = 0.5 * (box[1] + box[3])
+        if keep_x_span is not None:
+            if (keep_x_span[0] - 4) <= bcx <= (keep_x_span[1] + 4):
+                return False
+        elif (rx0 - 4) <= bcx <= (rx1 + 4) and (ry0 - 4) <= bcy <= (ry1 + 4):
+            return False
+    return True
 
 
 def _extract_clean_handwriting_mask(
@@ -106,6 +199,10 @@ def _extract_clean_handwriting_mask(
     box_xyxy: list[int],
     qtype: str,
     parsed_ocr: list[tuple[list[int], str, bool]],
+    *,
+    hint: str = "",
+    printed_y1_max: int | None = None,
+    handwriting_boxes: list[list[int]] | None = None,
 ) -> tuple[np.ndarray, int, int, list[int] | None]:
     """在指定框内构建净手写掩码，返回 (clean_mask, clean_pixels, cc_count, ink_bbox_xywh)。"""
     x0, y0, x1, y1 = box_xyxy
@@ -114,20 +211,40 @@ def _extract_clean_handwriting_mask(
     if sh < 4 or sw < 4:
         return np.zeros((max(1, sh), max(1, sw)), np.uint8), 0, 0, None
 
+    is_math_steps = (hint == "math_steps") or (qtype == "solution")
+
     # 局部光照归一化 + 对比度二值化（同时兼容真实拍照偏灰纸面与纯白合成图）
     bg = cv2.GaussianBlur(sub, (31, 31), 0)
     diff = bg.astype(np.int16) - sub.astype(np.int16)
     bw = ((diff > 18) & (sub < 235)).astype(np.uint8) * 255
 
-    # 1. 擦除印刷水平/微倾斜横线（-15°~+15°）
+    # 1. 擦除印刷水平/微倾斜横线（-4°~+4°）
     h_lines_dil = np.zeros_like(bw)
-    hk_len = max(24, min(44, int(max(sw, 60) * 0.35)))
+    hk_len = max(80, int(sw * 0.55)) if is_math_steps else max(24, min(44, int(max(sw, 60) * 0.35)))
     if sw >= hk_len:
         bw_bridge = cv2.dilate(bw, np.ones((2, 2), np.uint8))
         h_lines = np.zeros_like(bw)
         for kernel in _line_kernels(hk_len):
             if kernel.shape[0] <= sh and kernel.shape[1] <= sw:
                 h_lines = cv2.bitwise_or(h_lines, cv2.morphologyEx(bw_bridge, cv2.MORPH_OPEN, kernel))
+        if qtype == "fill":
+            # 仅擦除框底下部（y >= sh * 0.55）的印刷下划线，保留框中上部手写分式的分数线
+            hn, h_lbl, h_st, h_cen = cv2.connectedComponentsWithStats((h_lines > 0).astype(np.uint8))
+            h_kept = np.zeros_like(h_lines)
+            for hi in range(1, hn):
+                if float(h_cen[hi][1]) >= sh * 0.55 or int(h_st[hi, cv2.CC_STAT_TOP]) >= int(sh * 0.55):
+                    h_kept[h_lbl == hi] = 255
+            h_lines = h_kept
+        elif is_math_steps:
+            # solution 题仅擦除最窄且贯穿整框的印刷边框线，不擦除较短的手写分数线
+            hn, h_lbl, h_st, _ = cv2.connectedComponentsWithStats((h_lines > 0).astype(np.uint8))
+            h_kept = np.zeros_like(h_lines)
+            for hi in range(1, hn):
+                hw_c = int(h_st[hi, cv2.CC_STAT_WIDTH])
+                hh_c = int(h_st[hi, cv2.CC_STAT_HEIGHT])
+                if hw_c >= max(80, int(sw * 0.55)) and hh_c <= 8:
+                    h_kept[h_lbl == hi] = 255
+            h_lines = h_kept
         h_lines_dil = cv2.dilate(h_lines, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 5)))
         bw[h_lines_dil > 0] = 0
     h_tip_zone = cv2.dilate(h_lines_dil, cv2.getStructuringElement(cv2.MORPH_RECT, (15, 3))) > 0
@@ -146,24 +263,18 @@ def _extract_clean_handwriting_mask(
             v_mask = cv2.dilate(v_mask, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 3)))
             bw[v_mask > 0] = 0
 
-    # 3. 擦除已知印刷 OCR 文本区域（保留独立单字母手写框、括号内部及框内窄符号候选）
+    # 3. 擦除已知印刷 OCR 文本区域（保留独立单字母手写框、括号内部、已知手写块及 solution 作答区内部文本）
+    narrow_w = gray.shape[1] * 0.055
     for box, text, is_hw_letter in parsed_ocr:
-        if is_hw_letter:
-            continue
-        if box[2] <= x0 or box[0] >= x1 or box[3] <= y0 or box[1] >= y1:
-            continue
-        # 若窄 OCR 框完全/主要落入答题框内部且非纯题号/中文/标点（例如将手写 C 误识为 '$ \odot $'），不作印刷擦除
-        bw_ocr = box[2] - box[0]
-        bcx = 0.5 * (box[0] + box[2])
-        bcy = 0.5 * (box[1] + box[3])
-        t_clean = text.strip().strip("$").strip()
-        if (
-            bw_ocr < gray.shape[1] * 0.055
-            and (x0 - 4) <= bcx <= (x1 + 4)
-            and (y0 - 4) <= bcy <= (y1 + 4)
-            and t_clean
-            and not _PRINTED_SHORT_TOKEN_RE.fullmatch(t_clean)
-            and not _CJK_RE.search(t_clean)
+        if not _should_erase_printed_ocr_box(
+            box,
+            text,
+            is_hw_letter,
+            box_xyxy,
+            is_math_steps=is_math_steps,
+            printed_y1_max=printed_y1_max,
+            handwriting_boxes=handwriting_boxes,
+            narrow_max_w=narrow_w,
         ):
             continue
         for ex0, ey0, ex1, ey1 in _printed_erase_spans(box, text):
@@ -181,36 +292,38 @@ def _extract_clean_handwriting_mask(
     max_x, max_y = -1, -1
 
     for i in range(1, n_cc):
-        area = int(stats[i, cv2.CC_STAT_AREA])
-        cx = int(stats[i, cv2.CC_STAT_LEFT])
-        cy = int(stats[i, cv2.CC_STAT_TOP])
-        cw_c = int(stats[i, cv2.CC_STAT_WIDTH])
-        ch_c = int(stats[i, cv2.CC_STAT_HEIGHT])
+        cx, cy, cw_c, ch_c, area = [int(v) for v in stats[i]]
         mcx, mcy = float(centroids[i][0]), float(centroids[i][1])
 
-        if area < 10:
+        # 1) 极小噪点
+        if area < 10 or (ch_c <= 4 and cw_c <= 14 and area <= 28):
             continue
-        if ch_c <= 4 and cw_c <= 14 and area <= 28:
+        # 2) 扁平横线残端（含擦除区周边残留及轻微翘曲的孤立细长直横线）
+        is_thin_line = ch_c <= 5 and cw_c >= 28
+        if not is_thin_line and cw_c >= 40 and ch_c <= 18 and cw_c >= ch_c * 3.5 and area <= cw_c * 5:
+            ys_c, xs_c = np.where(labels[cy : cy + ch_c, cx : cx + cw_c] == i)
+            (_, _), (rw_c, rh_c), _ = cv2.minAreaRect(np.column_stack([xs_c, ys_c]).astype(np.float32))
+            is_thin_line = min(rw_c, rh_c) <= 6.5
+        is_flat_line = is_thin_line and (
+            cw_c >= max(80, int(sw * 0.55)) if is_math_steps else (mcy >= sh * 0.55 if qtype == "fill" else True)
+        )
+        near_h_tip = ch_c <= 9 and np.any(
+            h_tip_zone[cy : cy + ch_c, cx : cx + cw_c] & (labels[cy : cy + ch_c, cx : cx + cw_c] == i)
+        )
+        if is_flat_line or near_h_tip:
             continue
-        if ch_c <= 5 and cw_c >= 28:
-            continue
-        if ch_c <= 9 and np.any(h_tip_zone[cy : cy + ch_c, cx : cx + cw_c] & (labels[cy : cy + ch_c, cx : cx + cw_c] == i)):
-            continue
+        # 3) 贴边碎屑（紧贴四边侵入的残缺印刷字符/边框）
         touches_edge = cx <= 1 or cy <= 1 or (cx + cw_c) >= sw - 1 or (cy + ch_c) >= sh - 1
-        if touches_edge and (area < 65 or cw_c <= 5 or ch_c <= 5):
-            continue
-        if (cy <= 2 and mcy < 0.20 * sh) or (cy + ch_c >= sh - 2 and mcy > 0.88 * sh):
-            continue
-        if (cx <= 2 and mcx < 0.12 * sw) or (cx + cw_c >= sw - 2 and mcx > 0.90 * sw):
-            continue
-        if qtype == "choice" and cw_c <= 11 and 10 <= ch_c <= 32 and area <= 110 and ch_c >= cw_c * 1.7:
-            continue
         if (
-            qtype == "fill"
-            and cw_c <= 8
-            and 12 <= ch_c <= 24
-            and area <= 70
-            and (cx >= sw * 0.80 or (cx + cw_c) <= sw * 0.20)
+            (touches_edge and (area < 65 or cw_c <= 5 or ch_c <= 5))
+            or (cy <= 2 and mcy < 0.20 * sh) or (cy + ch_c >= sh - 2 and mcy > 0.88 * sh)
+            or (cx <= 2 and mcx < 0.12 * sw) or (cx + cw_c >= sw - 2 and mcx > 0.90 * sw)
+        ):
+            continue
+        # 4) 窄印刷括号弧（仅限 choice 框或 fill 左右边缘，降低误杀手写 1/I 风险）
+        if (
+            cw_c <= 10 and 12 <= ch_c <= 32 and area <= 95 and ch_c >= cw_c * 1.8
+            and (qtype == "choice" or (qtype == "fill" and (cx >= sw * 0.80 or (cx + cw_c) <= sw * 0.20)))
         ):
             continue
 
@@ -261,6 +374,12 @@ def _soft_clean_crop_borders(
     crop_y1: int,
     parsed_ocr: list[tuple[list[int], str, bool]],
     ink_bbox: list[int] | None,
+    *,
+    box_y0: int | None = None,
+    box_y1: int | None = None,
+    is_math_steps: bool = False,
+    printed_y1_max: int | None = None,
+    handwriting_boxes: list[list[int]] | None = None,
 ) -> np.ndarray:
     """将紧贴裁剪块边缘、已越界侵入的印刷文字区域涂白，避免干扰 HWR 模型。"""
     if not parsed_ocr:
@@ -272,19 +391,22 @@ def _soft_clean_crop_borders(
         safe_x0, safe_y0 = ix - 4, iy - 4
         safe_x1, safe_y1 = ix + iw + 4, iy + ih + 4
 
+    crop_region = [crop_x0, crop_y0, crop_x1, crop_y1]
+    border_ref = (box_y0 if box_y0 is not None else crop_y0, box_y1 if box_y1 is not None else crop_y1)
+    narrow_w = (crop_x1 - crop_x0) * 0.75 if ink_bbox is not None else 0.0
+    keep_span = (ink_bbox[0], ink_bbox[0] + ink_bbox[2]) if ink_bbox is not None else None
     for box, text, is_hw_letter in parsed_ocr:
-        if is_hw_letter:
-            continue
-        if box[2] <= crop_x0 or box[0] >= crop_x1 or box[3] <= crop_y0 or box[1] >= crop_y1:
-            continue
-        t_clean = text.strip().strip("$").strip()
-        if (
-            (box[2] - box[0]) < (crop_x1 - crop_x0) * 0.75
-            and t_clean
-            and not _PRINTED_SHORT_TOKEN_RE.fullmatch(t_clean)
-            and not _CJK_RE.search(t_clean)
-            and ink_bbox is not None
-            and (ink_bbox[0] - 4) <= 0.5 * (box[0] + box[2]) <= (ink_bbox[0] + ink_bbox[2] + 4)
+        if not _should_erase_printed_ocr_box(
+            box,
+            text,
+            is_hw_letter,
+            crop_region,
+            is_math_steps=is_math_steps,
+            printed_y1_max=printed_y1_max,
+            handwriting_boxes=handwriting_boxes,
+            border_y_ref=border_ref,
+            narrow_max_w=narrow_w,
+            keep_x_span=keep_span,
         ):
             continue
         for ex0, ey0, ex1, ey1 in _printed_erase_spans(box, text):
@@ -322,6 +444,8 @@ def prepare_freeform_answer_blocks(
     *,
     first_x0: int | None = None,
     ink_threshold: int = DEFAULT_INK_THRESHOLD,
+    handwriting_blocks: list[dict | list | tuple] | None = None,
+    printed_y1_max: int | None = None,
 ) -> dict:
     """无模板答题框手写墨迹门控与智能裁剪。
 
@@ -359,16 +483,23 @@ def prepare_freeform_answer_blocks(
         box, text = norm
         parsed_ocr.append((box, text, is_single_handwriting_letter_box(blk, page_w)))
 
+    parsed_hw_boxes: list[list[int]] = []
+    for hblk in handwriting_blocks or []:
+        norm = _normalize_ocr_box(hblk)
+        if norm is not None:
+            parsed_hw_boxes.append(norm[0])
+
     all_blocks: list[dict] = []
     diagnostics: list[dict] = []
 
+    default_hint = "choice_letter" if qtype == "choice" else ("fill_blank" if qtype == "fill" else "math_steps")
     for ai, area in enumerate(ans_areas or []):
         if isinstance(area, dict):
             bbox = area.get("bbox")
-            hint = str(area.get("hint") or ("choice_letter" if qtype == "choice" else "math_steps"))
+            hint = str(area.get("hint") or default_hint)
         else:
             bbox = area
-            hint = "choice_letter" if qtype == "choice" else "math_steps"
+            hint = default_hint
         if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
             continue
 
@@ -416,7 +547,13 @@ def prepare_freeform_answer_blocks(
             continue
 
         _, clean_px, cc_cnt, ink_bbox = _extract_clean_handwriting_mask(
-            gray, [x0, y0, x1, y1], qtype, parsed_ocr
+            gray,
+            [x0, y0, x1, y1],
+            qtype,
+            parsed_ocr,
+            hint=hint,
+            printed_y1_max=printed_y1_max,
+            handwriting_boxes=parsed_hw_boxes,
         )
         reliable_pre = _has_reliable_pre_ocr_hw_in_box(
             pre_ocr_handwriting, [x0, y0, x1, y1], parsed_ocr, clean_px, ink_threshold
@@ -452,10 +589,21 @@ def prepare_freeform_answer_blocks(
             crop_y0 = max(0, y0 - pad_y)
             crop_y1 = min(page_h, y1 + pad_y)
 
-        crop = warped[crop_y0:crop_y1, crop_x0:crop_x1].copy()
+        crop = warped[crop_y0:crop_y1, crop_x0:crop_x1]
         if not area_blank and crop.size > 0:
             crop = _soft_clean_crop_borders(
-                crop, crop_x0, crop_y0, crop_x1, crop_y1, parsed_ocr, ink_bbox
+                crop.copy(),
+                crop_x0,
+                crop_y0,
+                crop_x1,
+                crop_y1,
+                parsed_ocr,
+                ink_bbox,
+                box_y0=y0,
+                box_y1=y1,
+                is_math_steps=(hint == "math_steps") or (qtype == "solution"),
+                printed_y1_max=printed_y1_max,
+                handwriting_boxes=parsed_hw_boxes,
             )
 
         ok, enc = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 94]) if crop.size > 0 else (False, None)
