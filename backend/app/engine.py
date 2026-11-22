@@ -1,6 +1,7 @@
 """视觉到批改的异步编排；CPU重活均进入线程池。"""
 
 import asyncio
+import inspect
 import time
 from collections import OrderedDict
 from time import perf_counter
@@ -20,6 +21,21 @@ from app.vision.matcher import project, quad
 from app.vision.page_ocr import PageOCRClient, freeform_fingerprint_from_warped
 from app.vision.paper_rectify import rectify_paper
 from app.vision.stability import DetectionConfig
+from app.vision.streaming_pipeline import FreeformPrefetcher
+
+
+def _extract_page_kwargs(extract_fn, pre_rect, on_partial):
+    kwargs = {}
+    try:
+        params = inspect.signature(extract_fn).parameters
+        accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except (ValueError, TypeError):
+        params, accepts_var_kw = {}, False
+    if pre_rect is not None and (accepts_var_kw or "pre_rectified" in params):
+        kwargs["pre_rectified"] = pre_rect
+    if on_partial is not None and (accepts_var_kw or "on_partial_blocks" in params):
+        kwargs["on_partial_blocks"] = on_partial
+    return kwargs
 
 
 class Engine:
@@ -216,22 +232,43 @@ class Engine:
 
     async def match_and_grade(self, capture_id, grade):
         cap = self.captures[capture_id]
+        prefetcher = None
         try:
             match = cap["match"]
             timing("match", cap["timings_ms"].get("match", 0), capture_id=capture_id)
             if match is None and getattr(self.settings, "freeform_ocr_enabled", True):
                 await self.session.timeline("detect", "未命中入库模板，正在执行整页 OCR 与图题切分…")
+                pre_rect = cap.get("pre_rectified")
+                if grade:
+                    if pre_rect is not None:
+                        warped_img, _, _, pw, ph = pre_rect
+                    else:
+                        warped_img = cap["image"]
+                        ph, pw = warped_img.shape[:2]
+                    prefetcher = FreeformPrefetcher(warped_img, pw, ph, self.hwr, self.clients)
+                kwargs = _extract_page_kwargs(
+                    self.page_ocr.extract_page,
+                    pre_rect,
+                    prefetcher.on_partial_blocks if prefetcher is not None else None,
+                )
                 try:
-                    free = await self.page_ocr.extract_page(cap["image"], pre_rectified=cap.get("pre_rectified"))
+                    free = await self.page_ocr.extract_page(cap["image"], **kwargs)
                 except TypeError as exc:
-                    if "pre_rectified" not in str(exc):
+                    if "on_partial_blocks" in str(exc) and "on_partial_blocks" in kwargs:
+                        kwargs.pop("on_partial_blocks")
+                        free = await self.page_ocr.extract_page(cap["image"], **kwargs)
+                    elif "pre_rectified" in str(exc) and "pre_rectified" in kwargs:
+                        kwargs.pop("pre_rectified")
+                        free = await self.page_ocr.extract_page(cap["image"], **kwargs)
+                    else:
                         raise
-                    free = await self.page_ocr.extract_page(cap["image"])
                 if free is not None:
                     match = free
                     cap["freeform"] = True
                     cap["pre_crops"] = free.crops
                     cap["timings_ms"]["page_ocr_source"] = free.ocr_source
+                    if prefetcher is not None:
+                        cap["prefetcher"] = prefetcher
             if match is None:
                 await self.session.emit(
                     {"type": "page.unmatched", "capture_id": capture_id, "reason": "no_page"}
@@ -302,6 +339,10 @@ class Engine:
         except (cv2.error, ValueError, KeyError) as error:
             await self.session.error("VISION_FAILED", "图像处理失败，请重新抓拍", capture_id=capture_id)
             log.warning("视觉处理失败：%s", type(error).__name__)
+        finally:
+            if prefetcher is not None and not cap.get("grade_started"):
+                cap.pop("prefetcher", None)
+                await prefetcher.close()
 
     async def grade_current(self):
         cid = self.session.data["active_capture_id"]
@@ -323,55 +364,63 @@ class Engine:
             return
         cap["grade_started"] = True
         cap["verdict_count"] = 0
-        match = cap["match"]
-        start = perf_counter()
-        if cap.get("freeform") and cap.get("pre_crops"):
-            crops = cap["pre_crops"]
-        else:
-            crops = await asyncio.to_thread(crop_answers, cap["image"], match)
-        cap["timings_ms"]["crop"] = elapsed(start)
-        timing("crop", elapsed(start), capture_id=capture_id)
-        questions = [q for q in match.template.page["questions"] if q["type"] != "listening"]
-        for q in questions:
-            row = self.session.data["questions"][cap["items"][q["id"]]["question_uid"]]
-            row.update(status="judging", explain_text="", board_steps=[])
-        await self.session.emit(self.session.snapshot())
-        cap["question_count"] = len(questions)
-        results = await asyncio.gather(
-            *(self.grade_question(capture_id, q, crops[q["id"]]) for q in questions)
-        )
-        cap["timings_ms"]["all_explanations"] = elapsed(cap["started"])
-        scored = [(q, r) for q, r in zip(questions, results) if q["type"] != "writing"]
-        right = sum(r == "right" for _, r in scored)
-        blank = sum(r == "blank" for _, r in scored)
-        errors = [cap["items"][q["id"]]["question_uid"] for q, r in zip(questions, results) if r is None]
-        wrong = [cap["items"][q["id"]]["question_uid"] for q, r in scored if r == "wrong"]
-        uncertain = [cap["items"][q["id"]]["question_uid"] for q, r in zip(questions, results) if r == "uncertain"]
-        summary = f"{len(scored)}道计分题，对了{right}道，{len(wrong)}道需订正，{blank}道未作答。"
-        if uncertain:
-            summary += f"{len(uncertain)}道待确认，暂不判对错。"
-        if len(questions) > len(scored):
-            summary += f"另有{len(questions) - len(scored)}道写作题只作点评，不计对错。"
-        if errors:
-            summary += f"{len(errors)}道识别或判题失败，可重新抓拍重试。"
-        await self.session.emit(
-            {
-                "type": "page.grade_done",
-                "capture_id": capture_id,
-                "paper_id": match.template.paper["paper_id"],
-                "page_no": match.template.page["page_no"],
-                "total": len(scored),
-                "right_count": right,
-                "wrong_uids": wrong,
-                "blank_count": blank,
-                "summary_text": summary,
-                "timings_ms": dict(cap["timings_ms"]),
-                "error_uids": errors,
-                "uncertain_uids": uncertain,
-            }
-        )
-        await self.session.timeline("alert" if errors or uncertain else "ok", summary)
-        # 释放高清数组与校正结果占用，JPEG供历史浏览；保留当前20张原图支持重批。
+        prefetcher = cap.pop("prefetcher", None)
+        if prefetcher is not None:
+            cap["_active_prefetcher"] = prefetcher
+        try:
+            match = cap["match"]
+            start = perf_counter()
+            if cap.get("freeform") and cap.get("pre_crops"):
+                crops = cap["pre_crops"]
+            else:
+                crops = await asyncio.to_thread(crop_answers, cap["image"], match)
+            cap["timings_ms"]["crop"] = elapsed(start)
+            timing("crop", elapsed(start), capture_id=capture_id)
+            questions = [q for q in match.template.page["questions"] if q["type"] != "listening"]
+            for q in questions:
+                row = self.session.data["questions"][cap["items"][q["id"]]["question_uid"]]
+                row.update(status="judging", explain_text="", board_steps=[])
+            await self.session.emit(self.session.snapshot())
+            cap["question_count"] = len(questions)
+            results = await asyncio.gather(
+                *(self.grade_question(capture_id, q, crops[q["id"]]) for q in questions)
+            )
+            cap["timings_ms"]["all_explanations"] = elapsed(cap["started"])
+            scored = [(q, r) for q, r in zip(questions, results) if q["type"] != "writing"]
+            right = sum(r == "right" for _, r in scored)
+            blank = sum(r == "blank" for _, r in scored)
+            errors = [cap["items"][q["id"]]["question_uid"] for q, r in zip(questions, results) if r is None]
+            wrong = [cap["items"][q["id"]]["question_uid"] for q, r in scored if r == "wrong"]
+            uncertain = [cap["items"][q["id"]]["question_uid"] for q, r in zip(questions, results) if r == "uncertain"]
+            summary = f"{len(scored)}道计分题，对了{right}道，{len(wrong)}道需订正，{blank}道未作答。"
+            if uncertain:
+                summary += f"{len(uncertain)}道待确认，暂不判对错。"
+            if len(questions) > len(scored):
+                summary += f"另有{len(questions) - len(scored)}道写作题只作点评，不计对错。"
+            if errors:
+                summary += f"{len(errors)}道识别或判题失败，可重新抓拍重试。"
+            await self.session.emit(
+                {
+                    "type": "page.grade_done",
+                    "capture_id": capture_id,
+                    "paper_id": match.template.paper["paper_id"],
+                    "page_no": match.template.page["page_no"],
+                    "total": len(scored),
+                    "right_count": right,
+                    "wrong_uids": wrong,
+                    "blank_count": blank,
+                    "summary_text": summary,
+                    "timings_ms": dict(cap["timings_ms"]),
+                    "error_uids": errors,
+                    "uncertain_uids": uncertain,
+                }
+            )
+            await self.session.timeline("alert" if errors or uncertain else "ok", summary)
+            # 释放高清数组与校正结果占用，JPEG供历史浏览；保留当前20张原图支持重批。
+        finally:
+            cap.pop("_active_prefetcher", None)
+            if prefetcher is not None:
+                await prefetcher.close()
 
     async def grade_question(self, cid, question, crop):
         cap = self.captures[cid]
@@ -438,34 +487,45 @@ class Engine:
                 }
             )
 
+        prefetcher = cap.get("_active_prefetcher") or cap.get("prefetcher")
+        handle = None
         try:
             start = perf_counter()
-            if cap.get("freeform"):
-                # 无模板模式下：经 ink gate 确认空白时直接 0ms 跳过 HWR；非空白则跑 HWR 并在选择题下融合 Spotting 预提取结果
-                if crop.get("is_blank"):
-                    raw, low, blank = "", False, True
-                else:
-                    pre_hw = (crop.get("pre_ocr_handwriting") or "").strip()
-                    if crop.get("blocks"):
-                        raw, low = await self.hwr.recognize(crop["blocks"], question["type"], freeform=True)
-                        if question["type"] == "choice":
-                            raw, low = merge_freeform_choice_result(
-                                raw,
-                                low,
-                                pre_hw,
-                                ink_pixels=crop.get("clean_ink_pixels", 0),
-                                pre_ocr_confident=crop.get("pre_ocr_confident", False),
-                            )
-                        elif not raw.strip() and pre_hw:
-                            raw, low = pre_hw, False
-                        blank = not raw.strip() and not low
+            if prefetcher is not None and cap.get("freeform"):
+                handle = prefetcher.take(question, crop)
+            if handle is not None:
+                await handle.hwr_done.wait()
+                if handle.hwr_error is not None:
+                    raise handle.hwr_error
+                raw, low, blank = handle.raw, handle.low, handle.blank
+                hwr_ms = handle.hwr_ms
+            else:
+                if cap.get("freeform"):
+                    # 无模板模式下：经 ink gate 确认空白时直接 0ms 跳过 HWR；非空白则跑 HWR 并在选择题下融合 Spotting 预提取结果
+                    if crop.get("is_blank"):
+                        raw, low, blank = "", False, True
                     else:
-                        raw, low = pre_hw, False
-                        blank = not raw
-            elif not blank:
-                raw, low = await self.hwr.recognize(crop["blocks"], question["type"])
-                blank = not raw.strip() and not low
-            hwr_ms = elapsed(start)
+                        pre_hw = (crop.get("pre_ocr_handwriting") or "").strip()
+                        if crop.get("blocks"):
+                            raw, low = await self.hwr.recognize(crop["blocks"], question["type"], freeform=True)
+                            if question["type"] == "choice":
+                                raw, low = merge_freeform_choice_result(
+                                    raw,
+                                    low,
+                                    pre_hw,
+                                    ink_pixels=crop.get("clean_ink_pixels", 0),
+                                    pre_ocr_confident=crop.get("pre_ocr_confident", False),
+                                )
+                            elif not raw.strip() and pre_hw:
+                                raw, low = pre_hw, False
+                            blank = not raw.strip() and not low
+                        else:
+                            raw, low = pre_hw, False
+                            blank = not raw
+                elif not blank:
+                    raw, low = await self.hwr.recognize(crop["blocks"], question["type"])
+                    blank = not raw.strip() and not low
+                hwr_ms = elapsed(start)
             cap["timings_ms"].setdefault("hwr", {})[uid] = hwr_ms
             timing("hwr", hwr_ms, **context)
             await self.session.emit(
@@ -484,14 +544,9 @@ class Engine:
                 await verdict({"status": "blank", "student_display": ""}, "local")
             else:
                 parser = FirstLineParser()
-                messages = judge_messages(
-                    question,
-                    raw,
-                    blank,
-                    low_confidence=low,
-                    question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
-                )
-                async for chunk in self.clients.stream(messages, **context):
+
+                async def _consume_chunk(chunk):
+                    nonlocal explained
                     data, text = parser.feed(chunk)
                     if data:
                         await verdict(data, "cloud_llm")
@@ -500,6 +555,25 @@ class Engine:
                     if text:
                         explained += text
                         await self.session.emit({"type": "question.explain_delta", **context, "delta": text})
+
+                if handle is not None:
+                    while True:
+                        kind, payload = await handle.queue.get()
+                        if kind == "done":
+                            break
+                        if kind == "error":
+                            raise payload
+                        await _consume_chunk(payload)
+                else:
+                    messages = judge_messages(
+                        question,
+                        raw,
+                        blank,
+                        low_confidence=low,
+                        question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
+                    )
+                    async for chunk in self.clients.stream(messages, **context):
+                        await _consume_chunk(chunk)
                 data = parser.finish()
                 if data:
                     await verdict(data, "cloud_llm")
@@ -510,6 +584,9 @@ class Engine:
         except (httpx.HTTPError, ValueError, KeyError, IndexError) as error:
             log.warning("题目处理失败 %s：%s", uid, type(error).__name__)
             await self.session.error("MODEL_RESPONSE_ERROR", "识别或判题服务暂不可用，请重试", **context)
+        finally:
+            if handle is not None:
+                await handle.cancel()
         if verdict_status is None:
             # 空白是真实可确定的状态；网络失败不能把其他学生答案伪判为错误。
             if blank:

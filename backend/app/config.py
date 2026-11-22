@@ -53,7 +53,8 @@ class Settings(BaseSettings):
     tts_model: str = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
     auto_capture: bool = True
     auto_grade: bool = True
-    auto_stable_seconds: float = Field(default=0.55, ge=0.2, le=3)
+    auto_stable_seconds: float = Field(default=0.50, ge=0.2, le=3)
+    auto_fast_stable_seconds: float = Field(default=0.32, ge=0.15, le=2)
     auto_change_ratio: float = Field(default=0.045, ge=0.005, le=0.5)
     auto_min_sharpness: float = Field(default=25, ge=1, le=500)
     recording_enabled: bool = False

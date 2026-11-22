@@ -139,15 +139,16 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
     from app.grading.client import ModelClients
     from app.vision.page_ocr import PageOCRClient, merge_chunk_blocks
 
-    # 构造接近真实竖版 A4 的图像，含第 1 题手写 "B"、中部说明行、第 2 题空白横线
+    # 构造接近真实竖版 A4 的图像（>=16 行有效文字带），含第 1 题手写 "B"、中部说明行、第 2 题空白横线
     img = np.full((1080, 1920, 3), 40, dtype=np.uint8)
     paper = np.full((1400, 1000, 3), 245, dtype=np.uint8)
-    cv2.putText(paper, "1. Equation x^2=1 (   )", (100, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
-    cv2.putText(paper, "B", (435, 180), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (25, 25, 25), 3)
-    cv2.putText(paper, "A. 1   B. -1   C. 0   D. 2", (120, 250), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (30, 30, 30), 2)
-    cv2.putText(paper, "Section II Fill in the blanks", (120, 720), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (30, 30, 30), 2)
-    cv2.putText(paper, "2. Fill blank:", (100, 1200), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
-    cv2.line(paper, (340, 1210), (520, 1210), (30, 30, 30), 2)
+    cv2.putText(paper, "1. Equation x^2=1 (   )", (100, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
+    cv2.putText(paper, "B", (435, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (25, 25, 25), 3)
+    cv2.putText(paper, "A. 1   B. -1   C. 0   D. 2", (120, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (30, 30, 30), 2)
+    for idx_ln, y_ln in enumerate(range(250, 1140, 58)):
+        cv2.putText(paper, f"Reading line {idx_ln + 1}: sample text content", (110, y_ln), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (30, 30, 30), 2)
+    cv2.putText(paper, "2. Fill blank:", (100, 1220), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (30, 30, 30), 2)
+    cv2.line(paper, (340, 1230), (520, 1230), (30, 30, 30), 2)
     src = np.float32([[0, 0], [1000, 0], [1000, 1400], [0, 1400]])
     dst = np.float32([[480, 40], [1420, 50], [1440, 1030], [460, 1020]])
     H = cv2.getPerspectiveTransform(src, dst)
@@ -156,11 +157,13 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
     from app.vision.page_ocr import SPOTTING_OVERLAP_HALF_PX, find_equal_ink_splits, rectify_paper
 
     warped_ref, _, _, pw_ref, ph_ref = rectify_paper(img)
-    splits_ref = find_equal_ink_splits(warped_ref, num_chunks=3)
+    splits_ref = find_equal_ink_splits(warped_ref, num_chunks=4)
+    assert len(splits_ref) == 3
     bounds_ref = [
         (0, min(ph_ref, splits_ref[0] + SPOTTING_OVERLAP_HALF_PX)),
         (max(0, splits_ref[0] - SPOTTING_OVERLAP_HALF_PX), min(ph_ref, splits_ref[1] + SPOTTING_OVERLAP_HALF_PX)),
-        (max(0, splits_ref[1] - SPOTTING_OVERLAP_HALF_PX), ph_ref),
+        (max(0, splits_ref[1] - SPOTTING_OVERLAP_HALF_PX), min(ph_ref, splits_ref[2] + SPOTTING_OVERLAP_HALF_PX)),
+        (max(0, splits_ref[2] - SPOTTING_OVERLAP_HALF_PX), ph_ref),
     ]
 
     def _to_chunk_loc_y(warped_y: float, ci: int) -> int:
@@ -190,10 +193,10 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
         b64 = json["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
         chunk_mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
         ch = chunk_mat.shape[0]
-        ci = min(range(3), key=lambda k: abs(ch - expected_hs[k]))
+        ci = min(range(4), key=lambda k: abs(ch - expected_hs[k]))
         if ci == 0:
-            y1a, y1b = _to_chunk_loc_y(190, 0), _to_chunk_loc_y(235, 0)
-            yo1, yo2 = _to_chunk_loc_y(280, 0), _to_chunk_loc_y(325, 0)
+            y1a, y1b = _to_chunk_loc_y(130, 0), _to_chunk_loc_y(175, 0)
+            yo1, yo2 = _to_chunk_loc_y(205, 0), _to_chunk_loc_y(250, 0)
             seam_y = _to_chunk_loc_y(splits_ref[0] - 10, 0)
             txt = (
                 f"1. Equation x^2=1 (   )<|LOC_100|><|LOC_{y1a}|><|LOC_490|><|LOC_{y1b}|><|LOC_490|><|LOC_{y1b + 3}|><|LOC_100|><|LOC_{y1a + 3}|>\n"
@@ -202,18 +205,20 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
                 f"Shared seam line<|LOC_120|><|LOC_{seam_y - 20}|><|LOC_500|><|LOC_{seam_y}|><|LOC_500|><|LOC_{seam_y + 2}|><|LOC_120|><|LOC_{seam_y - 18}|>"
             )
             return FakeResp(txt)
-        if ci == 2:
-            q2_top = _to_chunk_loc_y(1200 * (ph_ref / 1400.0) - 30, 2)
-            q2_bot = _to_chunk_loc_y(1200 * (ph_ref / 1400.0) + 18, 2)
+        if ci == 3:
+            q2_top = _to_chunk_loc_y(1220 * (ph_ref / 1400.0) - 30, 3)
+            q2_bot = _to_chunk_loc_y(1220 * (ph_ref / 1400.0) + 18, 3)
             txt = (
                 f"2. Fill blank:<|LOC_100|><|LOC_{q2_top}|><|LOC_320|><|LOC_{q2_bot}|><|LOC_320|><|LOC_{q2_bot + 3}|><|LOC_100|><|LOC_{q2_top + 3}|>"
             )
             return FakeResp(txt)
-        seam_y2 = _to_chunk_loc_y(splits_ref[0] - 10, 1)
-        txt = (
-            f"Shared seam line<|LOC_120|><|LOC_{seam_y2 - 20}|><|LOC_500|><|LOC_{seam_y2}|><|LOC_500|><|LOC_{seam_y2 + 2}|><|LOC_120|><|LOC_{seam_y2 - 18}|>"
-        )
-        return FakeResp(txt)
+        if ci == 1:
+            seam_y2 = _to_chunk_loc_y(splits_ref[0] - 10, 1)
+            txt = (
+                f"Shared seam line<|LOC_120|><|LOC_{seam_y2 - 20}|><|LOC_500|><|LOC_{seam_y2}|><|LOC_500|><|LOC_{seam_y2 + 2}|><|LOC_120|><|LOC_{seam_y2 - 18}|>"
+            )
+            return FakeResp(txt)
+        return FakeResp("")
 
     settings = Settings(
         _env_file=None,
@@ -237,7 +242,7 @@ def test_parallel_spotting_chunking_and_engine_ink_gate_skip(tmp_path):
     match = asyncio.run(_run())
     assert match is not None
     assert match.ocr_source == "ocr_vllm:PaddleOCR-VL-1.5"
-    assert len(captured_payloads) == 3
+    assert len(captured_payloads) == 4
     for pl in captured_payloads:
         assert pl["max_tokens"] == 1200
         b64 = pl["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
@@ -350,14 +355,16 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
         is True
     )
 
-    # 3. 构造三段不同水平位置标识的竖版试卷图，验证 batch=3 下 chunk 0 触发复读后仅重试 chunk 0
+    # 3. 构造四段不同水平位置标识的竖版试卷图，验证默认 batch=4 下仅 chunk 0 触发复读后单独重试
     warped = np.full((1940, 1400, 3), 245, dtype=np.uint8)
-    for y in range(120, 420, 45):
-        cv2.line(warped, (100, y), (360, y), (50, 50, 50), 3)  # 左栏标记 chunk 0
-    for y in range(760, 1080, 45):
-        cv2.line(warped, (540, y), (820, y), (50, 50, 50), 3)  # 中栏标记 chunk 1
-    for y in range(1380, 1780, 45):
-        cv2.line(warped, (960, y), (1260, y), (50, 50, 50), 3)  # 右栏标记 chunk 2
+    for y in range(120, 400, 45):
+        cv2.line(warped, (80, y), (300, y), (50, 50, 50), 3)  # 左栏标记 chunk 0
+    for y in range(560, 860, 45):
+        cv2.line(warped, (420, y), (640, y), (50, 50, 50), 3)  # 左中栏标记 chunk 1
+    for y in range(1020, 1320, 45):
+        cv2.line(warped, (760, y), (980, y), (50, 50, 50), 3)  # 右中栏标记 chunk 2
+    for y in range(1460, 1780, 45):
+        cv2.line(warped, (1100, y), (1320, y), (50, 50, 50), 3)  # 右栏标记 chunk 3
 
     chunk0_calls = {"n": 0}
     other_calls = {"n": 0}
@@ -377,9 +384,10 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
         b64 = json["messages"][0]["content"][0]["image_url"]["url"].split(",", 1)[1]
         chunk_mat = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
         cw = chunk_mat.shape[1]
-        in_left = (chunk_mat[:, : int(cw * 0.28)] < 150).any()
-        in_mid = (chunk_mat[:, int(cw * 0.36) : int(cw * 0.62)] < 150).any()
-        if in_left:
+        in_c0 = (chunk_mat[:, int(cw * 0.05) : int(cw * 0.22)] < 150).any()
+        in_c1 = (chunk_mat[:, int(cw * 0.30) : int(cw * 0.46)] < 150).any()
+        in_c2 = (chunk_mat[:, int(cw * 0.54) : int(cw * 0.70)] < 150).any()
+        if in_c0:
             chunk0_calls["n"] += 1
             if json.get("repetition_penalty") is None and chunk_mat.shape[1] == 980:
                 return FakeResp(loop_txt, finish_reason="length")
@@ -391,9 +399,15 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
                 finish_reason="stop",
             )
         other_calls["n"] += 1
-        if in_mid:
+        if in_c1:
             return FakeResp(
                 "9. 第二题（ ）<|LOC_120|><|LOC_200|><|LOC_500|><|LOC_200|><|LOC_500|><|LOC_240|><|LOC_120|><|LOC_240|>\n"
+                "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_260|><|LOC_600|><|LOC_260|><|LOC_600|><|LOC_300|><|LOC_140|><|LOC_300|>",
+                finish_reason="stop",
+            )
+        if in_c2:
+            return FakeResp(
+                "10. 第三题（ ）<|LOC_120|><|LOC_200|><|LOC_500|><|LOC_200|><|LOC_500|><|LOC_240|><|LOC_120|><|LOC_240|>\n"
                 "A. 1 B. 2 C. 3 D. 4<|LOC_140|><|LOC_260|><|LOC_600|><|LOC_260|><|LOC_600|><|LOC_300|><|LOC_140|><|LOC_300|>",
                 finish_reason="stop",
             )
@@ -415,10 +429,10 @@ def test_spotting_repetition_guard_and_retry(tmp_path):
 
     paper, page, crops = asyncio.run(_run())
     assert chunk0_calls["n"] == 2
-    assert other_calls["n"] == 2
+    assert other_calls["n"] == 3
     assert page is not None
     nums = [str(q["number"]) for q in page["questions"]]
-    assert nums == ["8", "9", "11"]
+    assert nums == ["8", "9", "10", "11"]
 
 
 def test_equal_ink_splits_pre_rectified_and_table_recognition(tmp_path):
@@ -544,19 +558,26 @@ def test_single_line_tail_repetition_early_stop_and_retry(tmp_path):
         has_spotting_repetition,
     )
 
-    # 1. has_spotting_repetition 对未换行尾行实时检测（含短周期 1~12 字符循环早停）
-    assert has_spotting_repetition("1. 填空 " + "_" * 10, partial=True) is False
+    # 1. has_spotting_repetition 对未换行尾行实时检测（含短周期 2~12 字符循环早停，普通 15 字符下划线不误杀）
+    assert has_spotting_repetition("1. 填空 " + "_" * 15, partial=True) is False
     assert has_spotting_repetition("1. 填空 " + "_" * 24, partial=True) is True
     assert has_spotting_repetition("1. 填空 " + "-" * 24, partial=True) is True
     assert has_spotting_repetition(' " ' * 12, partial=True) is True
     assert has_spotting_repetition("".join(f"w{i} " for i in range(60)), partial=True) is False
     assert has_spotting_repetition("".join(f"w{i} " for i in range(70)) + "<|LOC_10|>", partial=True) is False
 
-    # 2. _cleanup_spotting_blocks_for_segmenter 仅保留 HTML 实体反转义
+    # 2. _cleanup_spotting_blocks_for_segmenter 保留 HTML 实体反转义并还原窄框 `$ > $` 及同行丢点首选项
     cleaned = _cleanup_spotting_blocks_for_segmenter(
-        [{"box": [0, 0, 100, 30], "text": "x &lt; 2 &amp; y &gt; 0"}]
+        [
+            {"box": [0, 0, 100, 30], "text": "x &lt; 2 &amp; y &gt; 0"},
+            {"box": [980, 100, 994, 126], "text": "$ > $"},
+            {"box": [130, 200, 200, 224], "text": "A电动"},
+            {"box": [310, 200, 380, 224], "text": "B.冲刷"},
+        ]
     )
     assert cleaned[0]["text"] == "x < 2 & y > 0"
+    assert cleaned[1]["text"] == ")"
+    assert cleaned[2]["text"] == "A. 电动"
 
     # 3. 流式 SSE 连续吐出未换行下划线复读时立即早停并走降宽+penalty重试
     warped = np.full((800, 1000, 3), 245, dtype=np.uint8)
@@ -631,10 +652,54 @@ def test_single_line_tail_repetition_early_stop_and_retry(tmp_path):
 
     paper, page, crops = asyncio.run(_run())
     assert len(stream_calls) == 2
-    # 首条在第 3 个 delta（累计 16 个 '_'，命中短周期复读）处即中断，未消费完后面 4 个 chunk 与 [DONE]
-    assert chunks_consumed_first_call["n"] == 3
+    # 首条在第 4 个 delta（累计 24 个 '_'，命中连续字符复读）处即中断，未消费完后面 3 个 chunk 与 [DONE]
+    assert chunks_consumed_first_call["n"] == 4
     assert page is not None
     assert len(page["questions"]) == 1
     assert page["questions"][0]["number"] == "1"
+
+
+def test_batch4_line_width_splits_and_short_page_downgrade():
+    """验证 batch=4 行宽×分段行权重均衡切分、边缘残片过滤及短页/稀疏页自动降级。"""
+    from app.vision.page_ocr import _effective_spotting_chunks, find_equal_ink_splits, merge_chunk_blocks
+
+    # 1. 上半区为高字标题+少行宽段落，下半区为密集三栏小字选项时，splits[2] 应向三栏选项区适当下移
+    paper = np.full((1960, 1400, 3), 245, dtype=np.uint8)
+    cv2.putText(paper, "BIG EXAM TITLE", (260, 140), cv2.FONT_HERSHEY_SIMPLEX, 1.8, (20, 20, 20), 4)
+    for y in range(240, 1000, 80):
+        cv2.putText(paper, "1. Single column stem line text here", (120, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2)
+    for y in range(1060, 1860, 42):
+        for cx in (130, 520, 910):
+            cv2.putText(paper, "A. opt", (cx, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (25, 25, 25), 2)
+
+    splits4 = find_equal_ink_splits(paper, num_chunks=4)
+    assert len(splits4) == 3
+    assert 0 < splits4[0] < splits4[1] < splits4[2] < 1960
+    assert _effective_spotting_chunks(paper, 4) == 4
+
+    # 2. 短页/稀疏页（有效文字行数 < 16 或有效高度较短）自动降级为 2/3/1 块
+    sparse_mid = np.full((1500, 1400, 3), 245, dtype=np.uint8)
+    for i in range(13):
+        cv2.putText(sparse_mid, f"Line {i}", (120, 140 + i * 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2)
+    assert _effective_spotting_chunks(sparse_mid, 4) == 3
+
+    short_page = np.full((1100, 1400, 3), 245, dtype=np.uint8)
+    for i in range(10):
+        cv2.putText(short_page, f"Line {i}", (120, 100 + i * 80), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2)
+    assert _effective_spotting_chunks(short_page, 4) == 2
+
+    tiny_page = np.full((800, 1400, 3), 245, dtype=np.uint8)
+    assert _effective_spotting_chunks(tiny_page, 4) == 1
+
+    # 3. merge_chunk_blocks 过滤紧贴内部裁剪边缘 (<=4px) 的残片误识
+    merged = merge_chunk_blocks(
+        [
+            (0, 890, [{"box": [520, 872, 548, 889], "text": "12"}]),
+            (760, 1600, [{"box": [200, 120, 560, 150], "text": "5. Question ( B )"}]),
+        ],
+        1400,
+        1600,
+    )
+    assert [m["text"] for m in merged] == ["5. Question ( B )"]
 
 

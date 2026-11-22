@@ -234,27 +234,34 @@ def test_real_video_replay_zero_spurious_triggers(tmp_path):
     expected_pages = {"rec_5422b97b81b3": 5, "rec_7267479ca145": 4}
     for clip, expected_count in expected_pages.items():
         cap = cv2.VideoCapture(str(REC_DIR / clip / "video.avi"))
-        meta = [json.loads(ln) for ln in (REC_DIR / clip / "frames.jsonl").read_text().splitlines() if ln.strip()]
-        det = AutoDetector(empty_lib, DetectionConfig(), allow_freeform=True)
-        gt_pages = set()
-        spurious = 0
-        idx = 0
+        frames = []
         try:
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
+                frames.append(frame)
+        finally:
+            cap.release()
+        meta = [json.loads(ln) for ln in (REC_DIR / clip / "frames.jsonl").read_text().splitlines() if ln.strip()]
+
+        for allow_freeform in (True, False):
+            lib = empty_lib if allow_freeform else gt_lib
+            det = AutoDetector(lib, DetectionConfig(), allow_freeform=allow_freeform)
+            gt_pages = set()
+            triggers = 0
+            spurious = 0
+            for idx, frame in enumerate(frames):
                 now = float(meta[idx]["t"]) if idx < len(meta) else idx / 15.0
-                _, cand, _ = det.step(frame, now)
+                _, cand, matched = det.step(frame, now)
                 if cand is not None:
-                    gm = gt_lib.match(cand)
+                    triggers += 1
+                    gm = matched if matched is not None else gt_lib.match(cand)
                     if gm is None:
                         spurious += 1
                     else:
                         gt_pages.add((gm.template.paper["paper_id"], gm.template.page["page_no"]))
                     det.stability.lock(cand)
-                idx += 1
-        finally:
-            cap.release()
-        assert spurious == 0, clip
-        assert len(gt_pages) == expected_count, (clip, gt_pages)
+            assert spurious == 0, (clip, allow_freeform)
+            assert triggers == expected_count, (clip, allow_freeform, triggers)
+            assert len(gt_pages) == expected_count, (clip, allow_freeform, gt_pages)

@@ -2,7 +2,7 @@
 
 设计分层：
 1. 纸面几何层（`app.vision.paper_rectify`）：Lab 低频光照归一化 + 2轮 Huber IRLS 四边拟合 + 文本行微倾角精校；
-2. 整页 OCR 层（`PageOCRClient`）：支持 PaddleOCR-VL 按墨迹行权重等分并发分块 Spotting（默认 `batch=3`、`raw_980` 原图切片）
+2. 整页 OCR 层（`PageOCRClient`）：支持 PaddleOCR-VL 按行宽×墨迹行权重等分并发分块 Spotting（默认 `batch=4`、`raw_980` 原图切片）
    + 局部二维闭合表格 `Table Recognition:` Markdown 还原与云端/本地 VLM 兜底；
 3. 题目与答题区切分层（`app.vision.freeform_segmenter` + `app.vision.freeform_ink_gate`）：
    全版式自由试卷切题与毫秒级答题区墨迹门控裁剪。
@@ -79,12 +79,12 @@ __all__ = [
 
 SPOTTING_CHUNK_TARGET_W = 980
 SPOTTING_CHUNK_MAX_PIXELS = 1_000_000
-SPOTTING_OVERLAP_HALF_PX = 60
-SPOTTING_JPEG_QUALITY = 85
+SPOTTING_OVERLAP_HALF_PX = 64
+SPOTTING_JPEG_QUALITY = 90
 
 
 _TAIL_REPEAT_CHAR_RE = re.compile(r"(\S)\1{23,}$")
-_TAIL_REPEAT_CYCLE_RE = re.compile(r"(.{1,12})\1{10,}")
+_TAIL_REPEAT_CYCLE_RE = re.compile(r"(.{2,12})\1{10,}")
 
 
 def has_spotting_repetition(
@@ -192,17 +192,11 @@ def _resize_chunk_for_spotting(
     return cv2.resize(img, (tw, th), interpolation=interp), tw, th
 
 
-def find_equal_ink_splits(
+def _extract_ink_profile(
     img: np.ndarray,
-    num_chunks: int = 3,
-    snap_frac: float = 0.07,
-) -> list[int]:
-    """按每行非空墨迹覆盖（综合行墨迹像素与行宽分布）将页面等分为 num_chunks 份，
-    并在每个目标 Y ±7%*h 区间吸附到墨迹最稀疏的行间空白带作为切缝坐标。
-    """
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[np.ndarray]]:
+    """提取页面行墨迹、水平文字段数、横向跨度与有效文字行带，用于均衡切分与块数自适应。"""
     h, w = img.shape[:2]
-    if num_chunks <= 1:
-        return []
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 16)
     x_l, x_r = int(w * 0.03), int(w * 0.97)
@@ -213,25 +207,89 @@ def find_equal_ink_splits(
         bw[:my, :] = 0
         bw[-my:, :] = 0
     sub_bw = bw[:, x_l:x_r]
+    span_w = max(1.0, float(x_r - x_l))
     row_ink = (sub_bw > 0).sum(axis=1).astype(np.float32)
     row_smooth = cv2.GaussianBlur(row_ink.reshape(-1, 1), (1, 15), 0).flatten()
 
-    # 综合行墨迹存在性与横向覆盖宽度，避免完形三栏选项等细笔画密集行分块失衡
-    h_cov = (
-        (cv2.dilate(sub_bw, cv2.getStructuringElement(cv2.MORPH_RECT, (48, 1))) > 0)
-        .sum(axis=1)
-        .astype(np.float32)
-    )
+    # 仅水平方向闭运算/膨胀合并同词内字符，避免纵向粘连相邻文本行同时保留多栏选项间的水平分段
+    kx = max(8, int(round(w * 0.0185)))
+    h_dil = cv2.dilate(sub_bw, cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
+    on = (h_dil > 0).astype(np.uint8)
+    n_segs = (on[:, 0] > 0).astype(np.float32) + (on[:, 1:] > on[:, :-1]).sum(axis=1).astype(np.float32)
+    h_cov = on.sum(axis=1).astype(np.float32) / span_w
     active = (row_ink >= max(4.0, w * 0.004)).astype(np.float32)
-    span_w = max(1.0, float(x_r - x_l))
-    row_weight = active * (0.6 + 0.4 * (h_cov / span_w))
+
+    act_idx = np.where(active > 0)[0]
+    bands: list[np.ndarray] = []
+    if len(act_idx) > 0:
+        breaks = np.where(np.diff(act_idx) > 3)[0]
+        bands = [b for b in np.split(act_idx, breaks + 1) if len(b) >= 3]
+    return row_ink, row_smooth, n_segs, h_cov, active, bands
+
+
+def _effective_spotting_chunks(
+    img: np.ndarray,
+    requested_chunks: int,
+    *,
+    bands: list[np.ndarray] | None = None,
+) -> int:
+    """根据页面有效高度与有效文字行数自适应降级并发块数，避免短页或稀疏页产生空块浪费。"""
+    h = img.shape[0]
+    if requested_chunks <= 1 or h < 900:
+        return 1
+    if bands is None:
+        _, _, _, _, _, bands = _extract_ink_profile(img)
+    n_bands = len(bands)
+    eff_h = int(bands[-1][-1] - bands[0][0] + 1) if n_bands > 0 else 0
+    if n_bands < 8 or eff_h < 420:
+        return 1
+    if n_bands < 12 or eff_h < 700 or h < 1200:
+        return min(requested_chunks, 2)
+    if n_bands < 16 or eff_h < 950 or h < 1450:
+        return min(requested_chunks, 3)
+    return requested_chunks
+
+
+def _compute_equal_ink_splits_from_profile(
+    h: int,
+    w: int,
+    num_chunks: int,
+    snap_frac: float,
+    row_ink: np.ndarray,
+    row_smooth: np.ndarray,
+    n_segs: np.ndarray,
+    h_cov: np.ndarray,
+    active: np.ndarray,
+    bands: list[np.ndarray],
+) -> list[int]:
+    # 综合行内有效文字段数与跨度权，过滤纯表格竖线（低 ink/段）对行权重的干扰
+    eff_segs = np.minimum(n_segs, row_ink / 10.0)
+    row_weight = active * (0.45 * np.minimum(eff_segs, 7.0) + 0.80 * h_cov)
+
+    # 抑制大字标题（34<bh<=68 且分段少）或高稀疏配图（bh>140 且低覆盖）的垂直行权虚高
+    for band in bands:
+        bh = int(band[-1] - band[0] + 1)
+        if bh <= 34:
+            continue
+        band_mean_cov = float(h_cov[band].mean())
+        band_mean_segs = float(eff_segs[band].mean())
+        if bh > 140 and band_mean_cov < 0.24:
+            target_h = 48.0 + 0.42 * (bh - 48.0)
+            row_weight[band] *= target_h / bh
+        elif bh <= 68 and band_mean_cov >= 0.40 and band_mean_segs < 4.0:
+            target_h = 32.0 + 0.28 * (bh - 32.0)
+            row_weight[band] *= target_h / bh
+        elif bh > 48 and band_mean_cov < 0.30 and band_mean_segs < 3.5:
+            target_h = 36.0 + 0.35 * (bh - 36.0)
+            row_weight[band] *= target_h / bh
+
     total_w = float(row_weight.sum())
     if total_w <= 1.0:
         return [int(round(h * k / num_chunks)) for k in range(1, num_chunks)]
 
     cum = np.cumsum(row_weight)
     splits: list[int] = []
-    min_gap = min(60, max(20, h // (num_chunks * 2)))
+    min_gap = min(80, max(16, h // (num_chunks * 3)))
     prev_y = min_gap
     snap_px = max(40, int(h * snap_frac))
     for k in range(1, num_chunks):
@@ -244,17 +302,34 @@ def find_equal_ink_splits(
         else:
             sub = row_smooth[lo:hi]
             min_v = float(sub.min())
-            cand = np.where(sub <= min_v + max(2.0, w * 0.002))[0]
+            cand = np.where(sub <= min_v + max(3.0, w * 0.003))[0]
             if len(cand) > 0:
                 breaks = np.where(np.diff(cand) > 3)[0]
                 segs = np.split(cand, breaks + 1)
-                best_seg = max(segs, key=lambda s: (len(s), -abs((s.mean() + lo) - ideal_y)))
+                best_seg = max(segs, key=lambda s: (min(len(s), 14) - 0.18 * abs((s.mean() + lo) - ideal_y)))
                 best_y = int(round(lo + best_seg.mean()))
             else:
                 best_y = int(lo + np.argmin(sub))
         splits.append(best_y)
         prev_y = best_y
     return splits
+
+
+def find_equal_ink_splits(
+    img: np.ndarray,
+    num_chunks: int = 4,
+    snap_frac: float = 0.05,
+) -> list[int]:
+    """按每行文字段数与横向覆盖跨度（含大标题/高图带抑制）将页面等分为 num_chunks 份，
+    并在每个目标 Y ±5%*h 区间内兼顾洁净间隙宽度与邻近度吸附到最佳行间空白缝。
+    """
+    h, w = img.shape[:2]
+    if num_chunks <= 1:
+        return []
+    row_ink, row_smooth, n_segs, h_cov, active, bands = _extract_ink_profile(img)
+    return _compute_equal_ink_splits_from_profile(
+        h, w, num_chunks, snap_frac, row_ink, row_smooth, n_segs, h_cov, active, bands
+    )
 
 
 def merge_chunk_blocks(
@@ -306,6 +381,20 @@ def merge_chunk_blocks(
 
     if not dedup_overlap or len(chunk_results) <= 1:
         return [_clean(it) for it in all_items]
+
+    # 丢弃紧贴内部裁剪边缘（<=4px）的残片块，避免被切半的字符/手写字母在边缘产生误识并逃逸重叠去重
+    chunk_non_empty = [bool(blocks) for _, _, blocks in chunk_results]
+    filtered_items: list[dict[str, Any]] = []
+    for it in all_items:
+        ci = it["chunk_idx"]
+        cy0, cy1, _ = chunk_results[ci]
+        _, py0, _, py1 = it["box"]
+        at_top_cut = ci > 0 and (py0 - cy0) <= 4.0 and chunk_non_empty[ci - 1]
+        at_bot_cut = ci < len(chunk_results) - 1 and (cy1 - py1) <= 4.0 and chunk_non_empty[ci + 1]
+        if at_top_cut or at_bot_cut:
+            continue
+        filtered_items.append(it)
+    all_items = filtered_items
 
     kept: list[dict[str, Any]] = []
     dropped = [False] * len(all_items)
@@ -365,7 +454,7 @@ class FreeformMatch:
 
 
 def _cleanup_spotting_blocks_for_segmenter(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """对 Spotting 文本块做轻量 HTML 实体反转义（处理 &lt;/&gt;/&amp;）。"""
+    """对 Spotting 文本块做轻量 HTML 实体反转义，并还原窄框误识右括号 `$ > $` -> `)` 与同行丢点选项 `A...` -> `A. ...`。"""
     if not blocks:
         return blocks
     cleaned: list[dict[str, Any]] = []
@@ -374,7 +463,35 @@ def _cleanup_spotting_blocks_for_segmenter(blocks: list[dict[str, Any]]) -> list
         if not txt:
             continue
         unescaped = html.unescape(txt) if "&" in txt else txt
+        box = b.get("box")
+        if (
+            unescaped == "$ > $"
+            and isinstance(box, (list, tuple))
+            and len(box) == 4
+            and (box[2] - box[0]) <= 28
+        ):
+            unescaped = ")"
         cleaned.append({**b, "text": unescaped} if unescaped != b.get("text") else b)
+
+    # 若同一行同时出现 B./C. 选项，将紧挨汉字丢失点号的首选项 `A电动` 补齐为 `A. 电动`
+    for idx, b in enumerate(cleaned):
+        m_a = re.match(r"^([A-D])([一-鿿]{2,}.*)$", b["text"])
+        if not m_a:
+            continue
+        box_a = b.get("box")
+        if not isinstance(box_a, (list, tuple)) or len(box_a) != 4:
+            continue
+        cy_a = 0.5 * (box_a[1] + box_a[3])
+        has_sib_opt = any(
+            j != idx
+            and isinstance(ob.get("box"), (list, tuple))
+            and len(ob["box"]) == 4
+            and abs(0.5 * (ob["box"][1] + ob["box"][3]) - cy_a) <= 20
+            and re.match(r"^[B-D]\s*[.．、]", ob["text"])
+            for j, ob in enumerate(cleaned)
+        )
+        if has_sib_opt:
+            cleaned[idx] = {**b, "text": f"{m_a.group(1)}. {m_a.group(2)}"}
     return cleaned
 
 
@@ -532,6 +649,7 @@ class PageOCRClient:
         image: np.ndarray,
         *,
         pre_rectified: tuple[np.ndarray, np.ndarray, Any, int, int] | None = None,
+        on_partial_blocks: Any = None,
     ) -> FreeformMatch | None:
         started = __import__("time").perf_counter()
         if pre_rectified is not None:
@@ -556,7 +674,13 @@ class PageOCRClient:
                 is_paddle_vl = "paddleocr" in s.ocr_model.lower()
                 url_for_ocr = "" if is_paddle_vl else (await _get_b64_url() or "")
                 if is_paddle_vl or url_for_ocr:
-                    paper, page, crops = await self._call_ocr_vllm(url_for_ocr, warped, page_w, page_h)
+                    paper, page, crops = await self._call_ocr_vllm(
+                        url_for_ocr,
+                        warped,
+                        page_w,
+                        page_h,
+                        on_partial_blocks=on_partial_blocks,
+                    )
                     if page and page["questions"]:
                         ocr_source = f"ocr_vllm:{s.ocr_model}"
             except Exception as exc:  # noqa: BLE001
@@ -629,6 +753,7 @@ class PageOCRClient:
         target_w: int = SPOTTING_CHUNK_TARGET_W,
         max_pixels: int = SPOTTING_CHUNK_MAX_PIXELS,
         repetition_penalty: float | None = None,
+        on_stream_text: Any = None,
     ) -> tuple[str, str | None, bool]:
         s = self.clients.settings
 
@@ -683,9 +808,12 @@ class PageOCRClient:
                     delta = ch.get("delta", {}).get("content") or ""
                     if delta:
                         buf.append(delta)
-                        if has_spotting_repetition("".join(buf), partial=True):
+                        joined = "".join(buf)
+                        if has_spotting_repetition(joined, partial=True):
                             aborted = True
                             break
+                        if on_stream_text is not None and "\n" in delta:
+                            on_stream_text(joined)
             return "".join(buf), finish_reason, aborted
 
         response = await self.clients.http.post(url, json=payload, timeout=35.0)
@@ -764,7 +892,13 @@ class PageOCRClient:
         await asyncio.gather(*(_recognize_one(q, tbox) for q, tbox in hits))
 
     async def _call_ocr_vllm(
-        self, b64_url: str, warped: np.ndarray, page_w: int, page_h: int
+        self,
+        b64_url: str,
+        warped: np.ndarray,
+        page_w: int,
+        page_h: int,
+        *,
+        on_partial_blocks: Any = None,
     ) -> tuple[dict | None, dict | None, dict | None]:
         s = self.clients.settings
         if "paddleocr" not in s.ocr_model.lower():
@@ -780,10 +914,16 @@ class PageOCRClient:
                 return await asyncio.to_thread(build_freeform_page_from_vlm_json, parsed, warped, page_w, page_h)
             return None, None, None
 
-        parallel_chunks = int(getattr(s, "ocr_parallel_chunks", 3) or 1)
-        if page_h >= 900 and parallel_chunks >= 2:
+        requested_chunks = int(getattr(s, "ocr_parallel_chunks", 4) or 1)
+        if page_h >= 900 and requested_chunks >= 2:
             def _make_chunks() -> list[tuple[int, int, np.ndarray]]:
-                splits = find_equal_ink_splits(warped, num_chunks=parallel_chunks)
+                row_ink, row_smooth, n_segs, h_cov, active, bands = _extract_ink_profile(warped)
+                parallel_chunks = _effective_spotting_chunks(warped, requested_chunks, bands=bands)
+                if parallel_chunks < 2:
+                    return [(0, page_h, warped)]
+                splits = _compute_equal_ink_splits_from_profile(
+                    page_h, page_w, parallel_chunks, 0.05, row_ink, row_smooth, n_segs, h_cov, active, bands
+                )
                 bounds: list[tuple[int, int]] = []
                 prev_y = 0
                 for sy in splits:
@@ -800,9 +940,29 @@ class PageOCRClient:
 
         chunk_max_tokens = 2800 if len(chunks) == 1 else 1200
 
-        async def _run_chunk(ci: int, raw_sub: np.ndarray) -> str:
-            txt, fin, aborted = await self._post_spotting_chunk_with_meta(raw_sub, max_tokens=chunk_max_tokens)
+        async def _run_chunk(ci: int, cy0: int, cy1: int, raw_sub: np.ndarray) -> str:
+            safe_y_max = (cy1 - SPOTTING_OVERLAP_HALF_PX) if len(chunks) > 1 else page_h
+
+            def _emit_partial(partial_txt: str) -> None:
+                if on_partial_blocks is None or ci != 0:
+                    return
+                idx = partial_txt.rfind("\n")
+                if idx <= 0:
+                    return
+                c_blocks = _parse_paddle_vl_blocks(partial_txt[:idx], page_w, cy1 - cy0)
+                if c_blocks and isinstance(c_blocks[0], dict) and "box" in c_blocks[0]:
+                    on_partial_blocks(0, c_blocks, safe_y_max)
+
+            txt, fin, aborted = await self._post_spotting_chunk_with_meta(
+                raw_sub,
+                max_tokens=chunk_max_tokens,
+                on_stream_text=_emit_partial if (on_partial_blocks is not None and ci == 0) else None,
+            )
             if not (aborted or has_spotting_repetition(txt, finish_reason=fin)):
+                if on_partial_blocks is not None and ci == 0:
+                    c_blocks = _parse_paddle_vl_blocks(txt, page_w, cy1 - cy0)
+                    if c_blocks and isinstance(c_blocks[0], dict) and "box" in c_blocks[0]:
+                        on_partial_blocks(0, c_blocks, safe_y_max)
                 return txt
             log.warning(
                 "Spotting 分块 %d 触发防复读重试 (finish=%s, aborted=%s, lines=%d)",
@@ -822,7 +982,9 @@ class PageOCRClient:
                 return txt_alt
             return max((txt, txt_alt), key=lambda t: sum(1 for ln in t.splitlines() if "<|LOC_" in ln))
 
-        raw_texts = await asyncio.gather(*(_run_chunk(ci, raw_sub) for ci, (_, _, raw_sub) in enumerate(chunks)))
+        raw_texts = await asyncio.gather(
+            *(_run_chunk(ci, cy0, cy1, raw_sub) for ci, (cy0, cy1, raw_sub) in enumerate(chunks))
+        )
         parsed_chunks: list[tuple[int, int, list[dict[str, Any]]]] = []
         for (cy0, cy1, _), raw_txt in zip(chunks, raw_texts):
             c_blocks = _parse_paddle_vl_blocks(raw_txt, page_w, cy1 - cy0)

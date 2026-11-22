@@ -135,3 +135,52 @@ async def test_auto_mode_change_resets_detector():
     engine.stability.lock(paper())
     await engine.reset_detector()
     assert engine.stability.state == "idle" and engine.stability.reference is None
+
+
+def test_hand_present_blocks_settling_and_fast_lock_after_leave():
+    d = Stability()
+    clean = paper()
+    with_hand = clean.copy()
+    # 模拟伸入纸面边缘的手部肤色区域（BGR 对应 YCrCb Cr~150, Cb~110, HSV S~115）
+    cv2.rectangle(with_hand, (125, 160), (245, 290), (95, 130, 175), -1)
+    hits, state = feed(d, [with_hand] * 20)
+    assert hits == []
+    assert state["hand_present"] is True
+    assert state["reason"] == "hand_present"
+    assert state["progress"] == 0.0
+
+    # 手离开后应通过双门限快速稳帧在 ~0.35s 内完成触发
+    after_hits, after_state = feed(d, [clean] * 12, start=2.0)
+    assert len(after_hits) == 1
+    assert after_hits[0] <= 6
+    assert after_state["hand_present"] is False
+
+
+def test_warm_wooden_desk_background_does_not_trigger_hand_present():
+    d = Stability()
+    img = np.full((400, 600, 3), (55, 115, 175), np.uint8)
+    cv2.rectangle(img, (130, 40), (470, 360), (215, 215, 215), -1)
+    for y in range(70, 340, 22):
+        cv2.putText(img, "ABCD 1234 example", (150, y), cv2.FONT_HERSHEY_SIMPLEX, .5, (25, 25, 25), 1)
+    hits, state = feed(d, [img] * 12)
+    assert len(hits) == 1
+    assert state["hand_present"] is False
+
+
+def test_low_light_adaptive_paper_detection():
+    dark = np.full((400, 600, 3), 55, np.uint8)
+    cv2.rectangle(dark, (130, 40), (470, 360), (115, 115, 115), -1)
+    for y in range(70, 340, 22):
+        cv2.putText(dark, "ABCD 1234 example", (150, y), cv2.FONT_HERSHEY_SIMPLEX, .5, (25, 25, 25), 1)
+    d = Stability()
+    hits, state = feed(d, [dark] * 15)
+    assert state["paper_ratio"] > 0.22
+    assert len(hits) == 1
+
+    uniform_dark_desk = np.full((400, 600, 3), 120, np.uint8)
+    d2 = Stability()
+    hits2, state2 = feed(d2, [uniform_dark_desk] * 15)
+    assert hits2 == []
+    assert state2["paper_ratio"] == 0.0
+    assert state2["reason"] == "waiting_paper"
+
