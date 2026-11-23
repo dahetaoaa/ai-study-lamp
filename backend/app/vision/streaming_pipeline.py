@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from app.grading.hwr_client import merge_freeform_choice_result
-from app.grading.judge import judge_messages
+from app.grading.judge import JUDGE_RESPONSE_FORMAT, judge_messages
 from app.telemetry import log
 from app.vision.freeform_segmenter import (
     ENG_LETTER_RE, EXAM_HEADER_RE, FOOTER_RE, QNUM_RE, SECTION_CONT_RE, SECTION_RE,
@@ -156,7 +156,7 @@ class FreeformPrefetcher:
                 await handle.queue.put(("done", None))
                 return
             messages = judge_messages(q, raw, blank, low_confidence=low, question_jpeg=crop.get("question_jpeg") if q.get("has_diagram") else None)
-            async for chunk in self.model_clients.stream(messages, prefetch_qno=handle.qno):
+            async for chunk in self.model_clients.stream(messages, response_format=JUDGE_RESPONSE_FORMAT, prefetch_qno=handle.qno):
                 await handle.queue.put(("chunk", chunk))
             await handle.queue.put(("done", None))
         except asyncio.CancelledError:

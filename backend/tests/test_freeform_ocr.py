@@ -63,8 +63,9 @@ async def fake_judge_stream(self, messages, **context):
         yield json.dumps({"status": "blank", "model_answer": "x_1=0, x_2=2", "student_display": ""}) + "\n"
         yield "本题考查因式分解法，令每个因式为 0 得 $x_1=0, x_2=2$。"
     else:
-        yield json.dumps({"status": "right", "model_answer": "A", "student_display": req["学生作答"]}) + "\n"
-        yield "由对称轴 $x=1$ 可知另一交点为 $(-1,0)$，选 A。"
+        ans = req["学生作答"] or "A"
+        yield json.dumps({"status": "right", "model_answer": ans, "student_display": ans}) + "\n"
+        yield f"由对称轴 $x=1$ 可知答案选 {ans}。"
 
 
 def make_untemplated_exam_image():

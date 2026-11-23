@@ -12,7 +12,7 @@ import httpx
 import numpy as np
 
 from app.grading.hwr_client import HWRClient, merge_freeform_choice_result
-from app.grading.judge import FirstLineParser, judge_messages
+from app.grading.judge import JUDGE_RESPONSE_FORMAT, FirstLineParser, judge_messages, reconcile_verdict
 from app.telemetry import elapsed, log, timing
 from app.vision.annotations import annotation_geometry
 from app.vision.autocapture import AutoDetector, answer_fingerprint, page_key, same_answers
@@ -549,7 +549,12 @@ class Engine:
                     nonlocal explained
                     data, text = parser.feed(chunk)
                     if data:
+                        data = reconcile_verdict(data, question, raw, blank=blank, low=low)
+                        inline_exp = data.pop("_explanation", None)
                         await verdict(data, "cloud_llm")
+                        if inline_exp and not explained:
+                            explained = inline_exp
+                            await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
                     if text and not explained:
                         text = text.lstrip()
                     if text:
@@ -572,11 +577,18 @@ class Engine:
                         low_confidence=low,
                         question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
                     )
-                    async for chunk in self.clients.stream(messages, **context):
+                    async for chunk in self.clients.stream(
+                        messages, response_format=JUDGE_RESPONSE_FORMAT, **context
+                    ):
                         await _consume_chunk(chunk)
                 data = parser.finish()
                 if data:
+                    data = reconcile_verdict(data, question, raw, blank=blank, low=low)
+                    inline_exp = data.pop("_explanation", None)
                     await verdict(data, "cloud_llm")
+                    if inline_exp and not explained:
+                        explained = inline_exp
+                        await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
         except (TimeoutError, httpx.TimeoutException):
             await self.session.error(
                 "CLOUD_LLM_TIMEOUT" if raw or blank else "HWR_TIMEOUT", "模型响应超时，请重试", **context

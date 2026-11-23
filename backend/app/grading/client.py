@@ -41,13 +41,13 @@ class ModelClients:
             probe("ocr_vllm", s.ocr_base_url, {}),
         )
 
-    async def stream(self, messages, max_tokens=1500, **context):
+    async def stream(self, messages, max_tokens=1500, *, response_format=None, **context):
         """首个正文 token 之前的失败（429/5xx/网络/超时）自动退避重试；出字后失败直接抛出。"""
         attempts = self.settings.cloud_retries + 1
         for attempt in range(attempts):
             produced = False
             try:
-                async for text in self._stream_once(messages, max_tokens, **context):
+                async for text in self._stream_once(messages, max_tokens, response_format=response_format, **context):
                     produced = True
                     yield text
                 return
@@ -66,7 +66,7 @@ class ModelClients:
                     raise
             await asyncio.sleep(0.4 * (2**attempt))
 
-    async def _stream_once(self, messages, max_tokens, **context):
+    async def _stream_once(self, messages, max_tokens, *, response_format=None, **context):
         s = self.settings
         payload = {
             "model": s.cloud_llm_model,
@@ -76,6 +76,8 @@ class ModelClients:
             "max_tokens": max_tokens,
             "enable_thinking": False,
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
         waiting = perf_counter()
         async with self.cloud_slots:
             timing("llm_queue_wait", elapsed(waiting), **context)

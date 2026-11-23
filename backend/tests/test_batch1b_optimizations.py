@@ -308,3 +308,39 @@ def test_fill_handwriting_on_underline_excluded_from_stem_and_fraction_bar_prese
     assert res_fill["is_blank"] is False
     assert res_fill["ink_bbox"] is not None
     assert res_fill["ink_bbox"][1] <= 46 < res_fill["ink_bbox"][1] + res_fill["ink_bbox"][3]
+
+
+def test_structured_json_schema_parser_and_reconcile_verdict():
+    from app.grading.judge import JUDGE_RESPONSE_FORMAT, FirstLineParser, reconcile_verdict
+
+    assert JUDGE_RESPONSE_FORMAT["type"] == "json_schema"
+    assert JUDGE_RESPONSE_FORMAT["json_schema"]["strict"] is True
+
+    parser = FirstLineParser()
+    chunks = [
+        '{"explanation": "第一空 by hand，第二空 for processing，选 A。\\n学生填 B 与正确答案不符。",',
+        ' "model_answer": "A", "status": "right", "student_display": "B", "error_note": null}',
+    ]
+    for ch in chunks:
+        v, t = parser.feed(ch)
+        assert v is None and t == ""
+    data = parser.finish()
+    assert data is not None
+    assert data["model_answer"] == "A"
+    assert "by hand" in data["_explanation"]
+
+    # 确定性校验把 "model_answer=A, student=B, status=right" 纠正为 wrong
+    fixed = reconcile_verdict(data, {"type": "choice"}, "B", blank=False, low=False)
+    assert fixed["status"] == "wrong"
+
+    # 若一致且有误填 error_note，自动清除 error_note
+    ok_fixed = reconcile_verdict(
+        {"status": "wrong", "model_answer": "C", "error_note": "误报"},
+        {"type": "choice"},
+        "C",
+        blank=False,
+        low=False,
+    )
+    assert ok_fixed["status"] == "right"
+    assert ok_fixed["error_note"] is None
+
