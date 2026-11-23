@@ -23,10 +23,13 @@ async def fake_hwr(self, blocks, qtype):
 
 async def fake_stream(self, messages, **context):
     value = json.loads(messages[-1]["content"])
-    # 固定测试桩结果，不从请求里的模板答案计算，防止回归后又偷偷依赖参考答案。
-    assert "参考答案" not in value and "考点" not in value
+    if "已判定结果" in value:
+        # 命中内置题库本地秒判后，云端只负责流式输出讲解正文。
+        assert "标准答案" in value
+        yield f"本题考查{value.get('考点', '基础概念')}，标准答案为 {value['标准答案']}。"
+        return
     answer = "B" if "下列方程是一元二次方程" in value["题干"] else "A"
-    if value["未作答"]:
+    if value.get("未作答"):
         status = "blank"
     else:
         status = "right" if value["学生作答"] in (answer if isinstance(answer, list) else [answer]) else "wrong"

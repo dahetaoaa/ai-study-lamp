@@ -27,8 +27,8 @@ class RecordingSession(Session):
         await super().emit(event)
 
 
-def make_engine(stream):
-    settings = Settings(_env_file=None, tts_provider="mock")
+def make_engine(stream, *, question_bank_enabled=False):
+    settings = Settings(_env_file=None, tts_provider="mock", question_bank_enabled=question_bank_enabled)
     session = RecordingSession(settings)
     engine = Engine(settings, session, None, None, SimpleNamespace(stream=stream))
     item = {"question_uid": "q1", "capture_id": "cap1", "answer_quads": [], "mark_pos": [1, 1]}

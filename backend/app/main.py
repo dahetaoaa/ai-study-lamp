@@ -125,6 +125,8 @@ def create_app(settings=None):
                 "ocr_vllm": f"{settings.ocr_model} (Spotting:) 线上常驻整页无模板OCR与题框提取" if models.get("ocr_vllm") else "未开启独立OCR服务时自动回退多模态VLM",
                 "freeform_ocr_enabled": settings.freeform_ocr_enabled,
                 "freeform_only": settings.freeform_only,
+                "question_bank_enabled": settings.question_bank_enabled,
+                "question_bank_size": len(state.engine.question_bank.entries),
                 "voice": "TTS可由TTS_WARMUP启动预热；失败标红但保留文字服务。远程STT不在后端加载。",
                 "tts_warmed": state.voice.tts.warmed,
                 "tts_warmup_ms": state.voice.tts.warmup_ms,

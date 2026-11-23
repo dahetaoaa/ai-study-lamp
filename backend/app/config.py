@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     ocr_base_url: str = "http://127.0.0.1:8002/v1"
     ocr_model: str = "PaddleOCR-VL-1.6"
     freeform_ocr_enabled: bool = True
-    freeform_only: bool = False  # True 时跳过预设模板匹配，始终走真实无模板整页 OCR 管线
+    freeform_only: bool = False  # True 时跳过整页模板匹配，强制走无模板整页 OCR（仍可用内置题库单题秒判）
+    question_bank_enabled: bool = True  # True 时命中内置题库可本地秒判对错并向 LLM 传标准答案辅助流式讲解
     freeform_ocr_provider: str = "auto"  # auto | ocr_vllm | local_vlm | cloud_vl
     freeform_vlm_model: str = "qwen3-vl-plus"
     freeform_prefer_cloud_vl: bool = False

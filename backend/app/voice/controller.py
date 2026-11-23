@@ -119,7 +119,7 @@ class VoiceController:
         if not q:
             return None
         keys = ["no", "qtype", "stem", "options", "status", "student_raw", "student_lines", "is_blank"]
-        if full and q.get("source") == "cloud_llm":
+        if full and q.get("source") in ("cloud_llm", "bank"):
             keys += ["model_answer", "error_note", "error_step_desc", "explain_text", "board_steps"]
         keys += ["passage"]
         return {k: q.get(k) for k in keys if q.get(k) not in (None, "", [])}

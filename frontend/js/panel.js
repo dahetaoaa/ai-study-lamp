@@ -44,7 +44,8 @@ export function createPanel(app) {
     const meta = {
       judging: '判定中', idle: '待批改', failed: '判题失败 · 可重拍重试', blank: '未作答',
       review: '作文点评', uncertain: '待确认 · 暂不判对错', listen: '听力 · 不批改',
-      right: q.source === 'local' ? '本地秒判' : '云端判题', wrong: q.source === 'local' ? '本地秒判' : '云端判题',
+      right: q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地秒判' : '云端判题',
+      wrong: q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地秒判' : '云端判题',
     }[v] || '';
     $('#pMeta').textContent = meta;
   }
@@ -121,7 +122,7 @@ export function createPanel(app) {
     else if (v === 'blank') h = `<p class="vd blank">${IC.blank}未作答</p>` + kv([tag && ['考点', tag]]);
     else if (v === 'review') h = `<p class="vd review">${IC.review}作文点评</p>` + kv([['说明', '<span class="muted">作文按要点点评，不判对错，不计入统计</span>'], tag && ['考点', tag]]);
     else h = '<p class="vd wait">等待识别</p>';
-    return `<section class="blk" id="vdBlk"><div class="blk-h"><span>判定</span><span class="r">${q.source === 'local' ? '本地规则' : q.source === 'cloud_llm' ? '云端模型' : ''}</span></div>${h}</section>`;
+    return `<section class="blk" id="vdBlk"><div class="blk-h"><span>判定</span><span class="r">${q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地规则' : q.source === 'cloud_llm' ? '云端模型' : ''}</span></div>${h}</section>`;
   }
   function diagHTML(q) {
     const d = q.step_diagnosis;

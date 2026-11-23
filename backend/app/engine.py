@@ -11,8 +11,16 @@ import cv2
 import httpx
 import numpy as np
 
+from app.grading.bank import QuestionBank, enrich_question_from_bank
 from app.grading.hwr_client import HWRClient, merge_freeform_choice_result
-from app.grading.judge import JUDGE_RESPONSE_FORMAT, FirstLineParser, judge_messages, reconcile_verdict
+from app.grading.judge import (
+    JUDGE_RESPONSE_FORMAT,
+    FirstLineParser,
+    explain_with_bank_messages,
+    judge_messages,
+    local_bank_verdict,
+    reconcile_verdict,
+)
 from app.telemetry import elapsed, log, timing
 from app.vision.annotations import annotation_geometry
 from app.vision.autocapture import AutoDetector, answer_fingerprint, page_key, same_answers
@@ -42,6 +50,7 @@ class Engine:
     def __init__(self, settings, session, camera, library, clients):
         self.settings, self.session, self.camera = settings, session, camera
         self.library, self.clients = library, clients
+        self.question_bank = QuestionBank.from_library(library)
         self.hwr = HWRClient(clients)
         self.page_ocr = PageOCRClient(clients)
         self.captures = OrderedDict()
@@ -247,7 +256,14 @@ class Engine:
                     else:
                         warped_img = cap["image"]
                         ph, pw = warped_img.shape[:2]
-                    prefetcher = FreeformPrefetcher(warped_img, pw, ph, self.hwr, self.clients)
+                    prefetcher = FreeformPrefetcher(
+                        warped_img,
+                        pw,
+                        ph,
+                        self.hwr,
+                        self.clients,
+                        question_bank=self.question_bank if getattr(self.settings, "question_bank_enabled", True) else None,
+                    )
                 kwargs = _extract_page_kwargs(
                     self.page_ocr.extract_page,
                     pre_rect,
@@ -280,6 +296,18 @@ class Engine:
             cap["match"] = match
             mode_name = "freeform" if cap.get("freeform") else "template"
             page, paper = match.template.page, match.template.paper
+            # 命中内置题库单题检索（无模板 OCR 识别出的单题，若与题库高置信匹配，自动补全标准答案、考点与跨页上下文）
+            if cap.get("freeform") and getattr(self.settings, "question_bank_enabled", True) and self.question_bank.entries:
+                enriched_qs = []
+                bank_hits = 0
+                for q in page["questions"]:
+                    entry = self.question_bank.lookup(q, subject=paper.get("subject"))
+                    if entry is not None:
+                        q = enrich_question_from_bank(q, entry)
+                        bank_hits += 1
+                    enriched_qs.append(q)
+                page["questions"] = enriched_qs
+                cap["timings_ms"]["bank_hits"] = bank_hits
             height, width = cap["image"].shape[:2]
             items = []
             for q in page["questions"]:
@@ -291,6 +319,7 @@ class Engine:
                 # 同一道题重复抓拍保留历史，不覆盖历史页的识别与讲解。
                 if uid in self.session.data["questions"]:
                     uid = f"{uid}@{capture_id}"
+                q_passage = q.get("passage") or paper.get("passages", {}).get(q.get("passage_id"), "")
                 items.append(
                     {
                         "question_uid": uid,
@@ -303,7 +332,8 @@ class Engine:
                         "options": q.get("options"),
                         "tag": q.get("tag", ""),
                         "passage_id": q.get("passage_id"),
-                        "passage": paper.get("passages", {}).get(q.get("passage_id"), ""),
+                        "passage": q_passage,
+                        "bank_matched": bool(q.get("bank_matched") or not cap.get("freeform")),
                         "status": "judging" if grade and q["type"] != "listening" else "idle",
                         "quad": q_quad,
                         "bbox": [
@@ -545,11 +575,87 @@ class Engine:
             if blank and not low and question["type"] != "writing":
                 await verdict({"status": "blank", "student_display": ""}, "local")
             else:
-                parser = FirstLineParser()
+                use_bank = bool(getattr(self.settings, "question_bank_enabled", True)) and bool(
+                    question.get("reference_answer") not in (None, "", [])
+                )
+                bank_instant = (
+                    local_bank_verdict(question, raw, blank=blank, low_confidence=low)
+                    if use_bank
+                    else None
+                )
+                if bank_instant is not None:
+                    # 题库秒判路径：先 0ms 立即在画面上画出红勾/红叉，再用标准答案驱动云端真流式产出讲解。
+                    await verdict(bank_instant, "bank")
+                    if handle is not None and handle.explain_only:
+                        while True:
+                            kind, payload = await handle.queue.get()
+                            if kind == "done":
+                                break
+                            if kind == "error":
+                                raise payload
+                            if payload and not explained:
+                                payload = payload.lstrip()
+                            if payload:
+                                explained += payload
+                                await self.session.emit({"type": "question.explain_delta", **context, "delta": payload})
+                    else:
+                        if handle is not None:
+                            await handle.cancel()
+                            handle = None
+                        messages = explain_with_bank_messages(
+                            question,
+                            raw,
+                            bank_instant,
+                            question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
+                        )
+                        async for chunk in self.clients.stream(messages, **context):
+                            if chunk and not explained:
+                                chunk = chunk.lstrip()
+                            if chunk:
+                                explained += chunk
+                                await self.session.emit({"type": "question.explain_delta", **context, "delta": chunk})
+                else:
+                    parser = FirstLineParser()
 
-                async def _consume_chunk(chunk):
-                    nonlocal explained
-                    data, text = parser.feed(chunk)
+                    async def _consume_chunk(chunk):
+                        nonlocal explained
+                        data, text = parser.feed(chunk)
+                        if data:
+                            data = reconcile_verdict(data, question, raw, blank=blank, low=low)
+                            inline_exp = data.pop("_explanation", None)
+                            await verdict(data, "cloud_llm")
+                            if inline_exp and not explained:
+                                explained = inline_exp
+                                await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
+                        if text and not explained:
+                            text = text.lstrip()
+                        if text:
+                            explained += text
+                            await self.session.emit({"type": "question.explain_delta", **context, "delta": text})
+
+                    if handle is not None and not handle.explain_only:
+                        while True:
+                            kind, payload = await handle.queue.get()
+                            if kind == "done":
+                                break
+                            if kind == "error":
+                                raise payload
+                            await _consume_chunk(payload)
+                    else:
+                        if handle is not None:
+                            await handle.cancel()
+                            handle = None
+                        messages = judge_messages(
+                            question,
+                            raw,
+                            blank,
+                            low_confidence=low,
+                            question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
+                            include_bank_answer=use_bank,
+                        )
+                        async for chunk in self.clients.stream(messages, **context):
+                            await _consume_chunk(chunk)
+                    data = parser.finish()
                     if data:
                         data = reconcile_verdict(data, question, raw, blank=blank, low=low)
                         inline_exp = data.pop("_explanation", None)
@@ -557,38 +663,6 @@ class Engine:
                         if inline_exp and not explained:
                             explained = inline_exp
                             await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
-                    if text and not explained:
-                        text = text.lstrip()
-                    if text:
-                        explained += text
-                        await self.session.emit({"type": "question.explain_delta", **context, "delta": text})
-
-                if handle is not None:
-                    while True:
-                        kind, payload = await handle.queue.get()
-                        if kind == "done":
-                            break
-                        if kind == "error":
-                            raise payload
-                        await _consume_chunk(payload)
-                else:
-                    messages = judge_messages(
-                        question,
-                        raw,
-                        blank,
-                        low_confidence=low,
-                        question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
-                    )
-                    async for chunk in self.clients.stream(messages, **context):
-                        await _consume_chunk(chunk)
-                data = parser.finish()
-                if data:
-                    data = reconcile_verdict(data, question, raw, blank=blank, low=low)
-                    inline_exp = data.pop("_explanation", None)
-                    await verdict(data, "cloud_llm")
-                    if inline_exp and not explained:
-                        explained = inline_exp
-                        await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
         except (TimeoutError, httpx.TimeoutException):
             await self.session.error(
                 "CLOUD_LLM_TIMEOUT" if raw or blank else "HWR_TIMEOUT", "模型响应超时，请重试", **context

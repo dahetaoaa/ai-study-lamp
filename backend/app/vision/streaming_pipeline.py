@@ -13,8 +13,9 @@ from typing import Any
 
 import numpy as np
 
+from app.grading.bank import enrich_question_from_bank
 from app.grading.hwr_client import merge_freeform_choice_result
-from app.grading.judge import JUDGE_RESPONSE_FORMAT, judge_messages
+from app.grading.judge import explain_with_bank_messages, judge_messages, local_bank_verdict
 from app.telemetry import log
 from app.vision.freeform_segmenter import (
     ENG_LETTER_RE, EXAM_HEADER_RE, FOOTER_RE, QNUM_RE, SECTION_CONT_RE, SECTION_RE,
@@ -63,6 +64,7 @@ class PrefetchHandle:
     blank: bool = False
     hwr_ms: float = 0.0
     hwr_error: BaseException | None = None
+    explain_only: bool = False
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     task: asyncio.Task | None = None
 
@@ -73,14 +75,16 @@ class PrefetchHandle:
 
 
 class FreeformPrefetcher:
-    """当分块 0 吐出已闭合且位于安全区以上的题目时，后台并发预跑 HWR 与云端 judge 流。"""
+    """当分块 0 吐出已闭合且位于安全区以上的题目时，后台并发预跑 HWR 与云端 judge/explain 流。"""
 
     def __init__(self, warped: np.ndarray | None, page_w: int, page_h: int,
-                 hwr_client: Any, model_clients: Any, *, similarity_threshold: float = 0.92) -> None:
+                 hwr_client: Any, model_clients: Any, *, similarity_threshold: float = 0.92,
+                 question_bank: Any = None) -> None:
         self.warped = warped
         self.page_w = int(page_w or (warped.shape[1] if warped is not None else 0))
         self.page_h = int(page_h or (warped.shape[0] if warped is not None else 0))
         self.hwr_client, self.model_clients, self.similarity_threshold = hwr_client, model_clients, similarity_threshold
+        self.question_bank = question_bank
         self._slots: dict[str, PrefetchHandle] = {}
         self._taken: list[PrefetchHandle] = []
         self._attempted: set[str] = set()
@@ -129,6 +133,10 @@ class FreeformPrefetcher:
                 crop = crops.get(q["id"])
                 if not crop or crop.get("is_blank"):
                     continue
+                if self.question_bank is not None:
+                    entry = self.question_bank.lookup(q, subject=paper.get("subject"))
+                    if entry is not None:
+                        q = enrich_question_from_bank(q, entry)
                 handle = PrefetchHandle(qno=qno, question=q, crop=crop, stem_norm=_norm(q.get("stem", "")))
                 handle.task = asyncio.create_task(self._run_slot(handle))
                 self._slots[qno] = handle
@@ -151,11 +159,20 @@ class FreeformPrefetcher:
                 raw, low, blank = pre_hw, False, not pre_hw
             handle.raw, handle.low, handle.blank = raw, low, blank
             handle.hwr_ms = round((perf_counter() - started) * 1000, 1)
+            bank_instant = local_bank_verdict(q, raw, blank=blank, low_confidence=low) if self.question_bank is not None else None
+            handle.explain_only = bank_instant is not None
             handle.hwr_done.set()
             if blank and not low and q["type"] != "writing":
                 await handle.queue.put(("done", None))
                 return
-            messages = judge_messages(q, raw, blank, low_confidence=low, question_jpeg=crop.get("question_jpeg") if q.get("has_diagram") else None)
+            q_jpeg = crop.get("question_jpeg") if q.get("has_diagram") else None
+            if bank_instant is not None:
+                messages = explain_with_bank_messages(q, raw, bank_instant, question_jpeg=q_jpeg)
+            else:
+                messages = judge_messages(
+                    q, raw, blank, low_confidence=low, question_jpeg=q_jpeg,
+                    include_bank_answer=bool(self.question_bank is not None and q.get("reference_answer") not in (None, "", [])),
+                )
             async for chunk in self.model_clients.stream(messages, prefetch_qno=handle.qno):
                 await handle.queue.put(("chunk", chunk))
             await handle.queue.put(("done", None))
