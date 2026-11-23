@@ -315,19 +315,53 @@ def test_structured_json_schema_parser_and_reconcile_verdict():
 
     assert JUDGE_RESPONSE_FORMAT["type"] == "json_schema"
     assert JUDGE_RESPONSE_FORMAT["json_schema"]["strict"] is True
+    assert "board_steps" in JUDGE_RESPONSE_FORMAT["json_schema"]["schema"]["properties"]
 
+    # 验证 json_schema 模式下 explanation 能被实时逐块流式解码（含跨 chunk 转义字符与 \\uXXXX）
     parser = FirstLineParser()
     chunks = [
-        '{"explanation": "第一空 by hand，第二空 for processing，选 A。\\n学生填 B 与正确答案不符。",',
-        ' "model_answer": "A", "status": "right", "student_display": "B", "error_note": null}',
+        '{"explanation": "第一空 by hand，',
+        '第二空 for processing，选 A。\\',
+        'n学生填 \\u0042 与正确答案不符。",',
+        ' "model_answer": "A", "status": "right", "student_display": "B", "error_note": null,',
+        ' "board_steps": [{"latex": "x^2-1=0", "label": "移项"}]}',
     ]
+    streamed = []
     for ch in chunks:
         v, t = parser.feed(ch)
-        assert v is None and t == ""
+        assert v is None
+        if t:
+            streamed.append(t)
+    assert len(streamed) >= 2
+    full_exp = "".join(streamed)
+    assert full_exp == "第一空 by hand，第二空 for processing，选 A。\n学生填 B 与正确答案不符。"
+
     data = parser.finish()
     assert data is not None
     assert data["model_answer"] == "A"
-    assert "by hand" in data["_explanation"]
+    assert "_explanation" not in data  # 已经流式输出完毕，不再重复发整段
+    assert data["board_steps"] == [{"latex": "x^2-1=0", "label": "移项"}]
+
+    # 验证真流式 explain-first + <<<VERDICT>>> 协议（跨 chunk 分隔符不泄漏至正文）
+    ef_parser = FirstLineParser()
+    ef_chunks = [
+        "方程 $x^2-1=0$ 解得 $x=\\pm 1$，",
+        "学生漏了负根。\n<<<VER",
+        "DICT>>>\n",
+        '{"status":"wrong","model_answer":"A","student_display":"C","error_note":"漏负根","board_steps":[{"latex":"x=\\\\pm 1","label":"开方"}]}',
+    ]
+    ef_deltas = []
+    for ch in ef_chunks:
+        v, t = ef_parser.feed(ch)
+        assert v is None
+        if t:
+            ef_deltas.append(t)
+    assert len(ef_deltas) >= 2
+    assert "".join(ef_deltas) == "方程 $x^2-1=0$ 解得 $x=\\pm 1$，学生漏了负根。"
+    assert "<<<VERDICT>>>" not in "".join(ef_deltas)
+    ef_v = ef_parser.finish()
+    assert ef_v["status"] == "wrong" and ef_v["model_answer"] == "A"
+    assert ef_v["board_steps"] == [{"latex": "x=\\pm 1", "label": "开方"}]
 
     # 确定性校验把 "model_answer=A, student=B, status=right" 纠正为 wrong
     fixed = reconcile_verdict(data, {"type": "choice"}, "B", blank=False, low=False)
@@ -343,4 +377,24 @@ def test_structured_json_schema_parser_and_reconcile_verdict():
     )
     assert ok_fixed["status"] == "right"
     assert ok_fixed["error_note"] is None
+
+
+def test_freeform_only_bypasses_template_library():
+    import asyncio
+    from unittest.mock import MagicMock
+
+    s = Settings(_env_file=None, freeform_only=True, freeform_ocr_enabled=True, camera_backend="mock", auto_capture=False)
+    lib = MagicMock()
+    lib.match = MagicMock(side_effect=AssertionError("freeform_only 模式下不应调用 template library.match"))
+    sess = Session(s)
+    eng = Engine(s, sess, None, lib, SimpleNamespace(settings=s))
+    assert eng.detector.library is None
+    img = np.full((120, 120, 3), 240, np.uint8)
+    with patch("app.engine.rectify_paper", return_value=(img, np.eye(3), None, 120, 120)), patch.object(
+        eng, "spawn", lambda cid, coro: coro.close()
+    ):
+        res = asyncio.run(eng.capture(img, grade=False))
+    assert res["capture_id"].startswith("cap_")
+    lib.match.assert_not_called()
+
 

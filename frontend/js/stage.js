@@ -260,6 +260,7 @@ export function createStage(app) {
     // 画面左上角徽标
     let b = '';
     if (!c && settling) b = '保持纸张静止 · ' + Math.round((cs.progress || 0) * 100) + '%';
+    else if (!c && fresh && (cs.reason === 'hand_present' || cs.hand_present)) b = '检测到手部遮挡，移开手掌后自动拍照';
     else if (!c && fresh && cs.stability === 'captured') b = '已抓拍，正在识别…';
     else if (!c && S.mock) b = '回放模式 · 模拟相机画面';
     badge.hidden = !b;
@@ -272,9 +273,9 @@ export function createStage(app) {
     let msg = '';
     if (c) {
       if (stillErr) msg = '这张抓拍图已过期（后端只保留最近 20 张），请重新抓拍';
-      else if (S.ui.unmatched.has(c.capture_id)) msg = '未匹配到已入库试卷，请调整纸张位置后重拍';
+      else if (S.ui.unmatched.has(c.capture_id)) msg = '未能识别到有效题目，请调整纸张位置或光线后重拍';
     } else if (cs.status === 'no_camera') msg = '未检测到相机';
-    else if (liveErr) msg = S.conn === 'open' ? '实时画面暂不可用（预览最多两路，或相机未就绪）' : '实时画面暂不可用，正在等待后端…';
+    else if (liveErr) msg = S.conn === 'open' ? '实时画面暂不可用（预览路数已满，或相机未就绪）' : '实时画面暂不可用，正在等待后端…';
     camMsg.hidden = !msg;
     camMsg.textContent = msg;
     caption();

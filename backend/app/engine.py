@@ -47,7 +47,7 @@ class Engine:
         self.captures = OrderedDict()
         self.tasks: dict[str, asyncio.Task] = {}
         self.detector = AutoDetector(
-            library,
+            None if getattr(settings, "freeform_only", False) else library,
             DetectionConfig.from_settings(settings),
             allow_freeform=getattr(settings, "freeform_ocr_enabled", True),
         )
@@ -145,7 +145,9 @@ class Engine:
             if image is None or image.size == 0:
                 raise ValueError("没有可抓拍图像")
             match_start = perf_counter()
-            if not match_checked:
+            if getattr(self.settings, "freeform_only", False):
+                match = None
+            elif not match_checked:
                 match = await asyncio.to_thread(self.library.match, image) if self.library else None
             match_ms = self.detection_state.get("match_ms", 0) if match_checked else elapsed(match_start)
             pre_rectified = None
@@ -577,9 +579,7 @@ class Engine:
                         low_confidence=low,
                         question_jpeg=crop.get("question_jpeg") if question.get("has_diagram") else None,
                     )
-                    async for chunk in self.clients.stream(
-                        messages, response_format=JUDGE_RESPONSE_FORMAT, **context
-                    ):
+                    async for chunk in self.clients.stream(messages, **context):
                         await _consume_chunk(chunk)
                 data = parser.finish()
                 if data:

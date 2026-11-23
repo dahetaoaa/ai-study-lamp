@@ -42,7 +42,7 @@ export function createPanel(app) {
     $('#pTitle').textContent = `${subjectName(c?.subject)} 第${q.no}题`;
     const v = viewStatus(q);
     const meta = {
-      judging: '判定中', idle: '待批改', failed: '判题失败 · 可重拍重试', blank: '未作答 · 参考答案',
+      judging: '判定中', idle: '待批改', failed: '判题失败 · 可重拍重试', blank: '未作答',
       review: '作文点评', uncertain: '待确认 · 暂不判对错', listen: '听力 · 不批改',
       right: q.source === 'local' ? '本地秒判' : '云端判题', wrong: q.source === 'local' ? '本地秒判' : '云端判题',
     }[v] || '';
@@ -118,7 +118,7 @@ export function createPanel(app) {
     else if (v === 'wrong') h = `<p class="vd no">${IC.no}错误</p>` + kv([
       ['学生答案', `<s>${rich(q.student_display || q.student_raw || '')}</s>`], ref && ['正确答案', ref], ai,
       q.error_step_desc && ['出错步骤', rich(q.error_step_desc)], q.error_note && ['批注', `<span style="color:var(--red)">${rich(q.error_note)}</span>`], tag && ['考点', tag]]);
-    else if (v === 'blank') h = `<p class="vd blank">${IC.blank}未作答</p>` + kv([ref && ['参考答案', ref], ai, tag && ['考点', tag]]);
+    else if (v === 'blank') h = `<p class="vd blank">${IC.blank}未作答</p>` + kv([tag && ['考点', tag]]);
     else if (v === 'review') h = `<p class="vd review">${IC.review}作文点评</p>` + kv([['说明', '<span class="muted">作文按要点点评，不判对错，不计入统计</span>'], tag && ['考点', tag]]);
     else h = '<p class="vd wait">等待识别</p>';
     return `<section class="blk" id="vdBlk"><div class="blk-h"><span>判定</span><span class="r">${q.source === 'local' ? '本地规则' : q.source === 'cloud_llm' ? '云端模型' : ''}</span></div>${h}</section>`;
@@ -137,14 +137,20 @@ export function createPanel(app) {
   function explainInner(q) {
     const streaming = streamingExplain(q);
     const t = q.explain_text || '';
-    if (!t) return streaming ? '<span class="muted">正在生成讲解</span><span class="caret"></span>' : '<span class="muted">判定完成后，这里会给出讲解。</span>';
+    if (!t) {
+      if (viewStatus(q) === 'blank') return '<span class="muted">未作答</span>';
+      return streaming ? '<span class="muted">正在生成讲解</span><span class="caret"></span>' : '<span class="muted">判定完成后，这里会给出讲解。</span>';
+    }
     return rich(t) + (streaming ? '<span class="caret"></span>' : '');
   }
   function explainHTML(q) {
     if (q.qtype === 'listening') return '';
     const v = viewStatus(q);
-    const title = { wrong: 'AI讲解', right: '解析', blank: '参考答案与解析', review: '作文点评', failed: '参考解析' }[v] || 'AI讲解';
-    return `<section class="blk" id="exBlk"><div class="blk-h"><span>${title}</span><span class="r">${v === 'wrong' ? '云端讲解 · 流式' : ''}</span></div><div class="explain" id="explain">${explainInner(q)}</div></section>`;
+    if (v === 'blank' && !q.explain_text) {
+      return '<section class="blk" id="exBlk"><div class="blk-h"><span>状态</span></div><div class="explain" id="explain"><span class="muted">未作答</span></div></section>';
+    }
+    const title = { wrong: 'AI讲解', right: '解析', blank: '状态', review: '作文点评', failed: '参考解析' }[v] || 'AI讲解';
+    return `<section class="blk" id="exBlk"><div class="blk-h"><span>${title}</span><span class="r">${v === 'wrong' || v === 'judging' ? '云端讲解 · 流式' : ''}</span></div><div class="explain" id="explain">${explainInner(q)}</div></section>`;
   }
   function boardHTML(steps) {
     if (!Array.isArray(steps) || !steps.length) return '';

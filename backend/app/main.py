@@ -124,6 +124,7 @@ def create_app(settings=None):
             "details": {
                 "ocr_vllm": f"{settings.ocr_model} (Spotting:) 线上常驻整页无模板OCR与题框提取" if models.get("ocr_vllm") else "未开启独立OCR服务时自动回退多模态VLM",
                 "freeform_ocr_enabled": settings.freeform_ocr_enabled,
+                "freeform_only": settings.freeform_only,
                 "voice": "TTS可由TTS_WARMUP启动预热；失败标红但保留文字服务。远程STT不在后端加载。",
                 "tts_warmed": state.voice.tts.warmed,
                 "tts_warmup_ms": state.voice.tts.warmup_ms,
@@ -249,8 +250,8 @@ def create_app(settings=None):
     async def stream(
         request: Request, fps: int = Query(20, ge=1, le=20), width: int = Query(1280, ge=320, le=1920)
     ):
-        if app.state.stream_count >= 2:
-            raise HTTPException(429, "最多同时开启两路相机预览")
+        if app.state.stream_count >= 6:
+            raise HTTPException(429, "同时开启的相机预览路数已达上限（6路）")
         app.state.stream_count += 1
 
         async def frames():

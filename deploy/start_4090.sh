@@ -86,6 +86,7 @@ wait_ready "${pids[2]}" "http://127.0.0.1:$ASR_PORT/health" '语音识别服务'
 # 显式覆盖Mac .env中的云端HWR、OCR与CPU语音选项，但不改文件。
 export HWR_BASE_URL="http://127.0.0.1:$HWR_PORT/v1" HWR_MODEL=Qwen3.5-2B
 export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.6
+export FREEFORM_ONLY="${FREEFORM_ONLY:-true}"
 export HWR_API_KEY='' STT_PROVIDER=qwen3_asr STT_MODEL=Qwen3-ASR-1.7B
 export STT_BASE_URL="http://127.0.0.1:$ASR_PORT/v1" STT_DEVICE=cuda
 export TTS_PROVIDER="${TTS_PROVIDER:-qwen3_tts}" TTS_VOICE="${TTS_VOICE:-Vivian}"

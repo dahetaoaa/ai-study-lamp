@@ -156,7 +156,7 @@ class FreeformPrefetcher:
                 await handle.queue.put(("done", None))
                 return
             messages = judge_messages(q, raw, blank, low_confidence=low, question_jpeg=crop.get("question_jpeg") if q.get("has_diagram") else None)
-            async for chunk in self.model_clients.stream(messages, response_format=JUDGE_RESPONSE_FORMAT, prefetch_qno=handle.qno):
+            async for chunk in self.model_clients.stream(messages, prefetch_qno=handle.qno):
                 await handle.queue.put(("chunk", chunk))
             await handle.queue.put(("done", None))
         except asyncio.CancelledError:
