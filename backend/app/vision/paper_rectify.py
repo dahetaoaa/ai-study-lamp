@@ -26,13 +26,16 @@ DESKEW_MIN_LINES = 6
 def order_quad(pts: np.ndarray) -> np.ndarray:
     """将任意四个顶点排成 [tl, tr, br, bl] 顺时针顺序。"""
     pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
-    s = pts.sum(axis=1)
-    d = np.diff(pts, axis=1).reshape(4)
-    tl = pts[np.argmin(s)]
-    br = pts[np.argmax(s)]
-    tr = pts[np.argmin(d)]
-    bl = pts[np.argmax(d)]
-    return np.array([tl, tr, br, bl], dtype=np.float32)
+    if not np.isfinite(pts).all() or len(np.unique(pts, axis=0)) != 4:
+        raise ValueError("纸张四角无效")
+    center = pts.mean(axis=0)
+    angles = np.arctan2(pts[:, 1] - center[1], pts[:, 0] - center[0])
+    ordered = pts[np.argsort(angles)]
+    ordered = np.roll(ordered, -int(np.argmin(ordered.sum(axis=1))), axis=0)
+    if not cv2.isContourConvex(ordered) or cv2.contourArea(ordered) <= 0:
+        raise ValueError("纸张四角退化")
+    return ordered
+
 
 
 def _fallback_paper_quad(image: np.ndarray) -> tuple[np.ndarray, float]:
@@ -377,6 +380,8 @@ def rectify_paper(image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray
     `project(point_on_warped_page, homography_page_to_cam) -> point_on_original_camera_image`
     """
     q, _ = detect_paper_quad(image)
+    if image.ndim == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     top_w = float(np.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]))
     bot_w = float(np.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1]))
     left_h = float(np.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]))

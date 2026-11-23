@@ -1,6 +1,6 @@
 // 入口：连接（WS 或 ?mock=1 回放）→ 事件进 store → 三栏增量重绘；用户操作 → 契约 JSON 事件。
 
-import { S, applyServerEvent } from './store.js';
+import { S, applyServerEvent, applyQuestionError } from './store.js';
 import { $, $$, NARROW, store, clamp, hms, cid, batcher } from './util.js';
 import { WSTransport } from './ws.js';
 import { AudioEngine, micFrame, micSupport } from './audio.js';
@@ -352,10 +352,11 @@ function handleEvent(ev) {
     case 'error': {
       let msg = ev.message || '出错了';
       if (ev.question_uid && q) {
-        // 后端在云端失败时把非空题静默置回 idle（不单独推事件），这里同步本地状态
-        if (q.status === 'judging') q.status = 'idle';
-        S.ui.failed.add(ev.question_uid);
-        msg = `第${q.no}题：${msg.replace(/[，,]?\s*请(稍后)?重试[。.]?$/, '')}，可重拍重试`;
+        if (applyQuestionError(q, ev)) {
+          msg = `第${q.no}题：${msg.replace(/[，,]?\s*请(稍后)?重试[。.]?$/, '')}，可重拍重试`;
+        } else {
+          msg = `第${q.no}题：${msg}`;
+        }
         renderAll();
       }
       toast(msg, 'alert');

@@ -19,7 +19,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from app.vision.freeform_ink_gate import prepare_freeform_answer_blocks, visual_span_x
+from app.vision.freeform_ink_gate import _normalize_ocr_box, prepare_freeform_answer_blocks, visual_span_x
 
 QNUM_RE = re.compile(
     r"^\s*(?:[\(（]?(\d{1,3})[\)）]|[第](\d{1,3})[题小题]|(\d{1,3})\s*[.．、,，])\s*(.*)$"
@@ -43,6 +43,7 @@ EXAM_HEADER_RE = re.compile(
 )
 FOOTER_RE = re.compile(
     r"(?:试卷\s*)?第\s*\d+\s*(?:/\s*\d+\s*页|页\s*[,，]?\s*[\(（]?\s*共\s*\d+\s*页\s*[\)）]?)"
+    r"|^\s*(?:试卷\s*)?第\s*\d+\s*页\s*$"
 )
 PAIRED_BRACKET_RE = re.compile(r"[（(]\s*([A-Ha-h]?)\s*[）)]")
 OPEN_BRACKET_END_RE = re.compile(r"[（(]\s*$")
@@ -60,8 +61,8 @@ CHOICE_STEM_HINT_RE = re.compile(
     r"下列|正确的是|不正确的是|下列说法|故选)",
     re.IGNORECASE,
 )
-OPT_MARKER_RE = re.compile(r"(?:^|\s)([A-F])\s*[.．、\)）]\s*")
-OPT_LOOSE_LINE_RE = re.compile(r"^\s*([A-F])\s+(?=[A-Za-z一-鿿$])")
+OPT_MARKER_RE = re.compile(r"(?:^|\s)([A-H])\s*[.．、\)）]\s*")
+OPT_LOOSE_LINE_RE = re.compile(r"^\s*([A-H])\s+(?=[A-Za-z一-鿿$])")
 _CJK_CHAR_RE = re.compile(r"[一-鿿]")
 _FILL_PUNCT_ONLY_RE = re.compile(r"^[.,，。;；:：!！?？、)）]+$")
 _SOLUTION_STEM_END_RE = re.compile(r"(?:[。.?？!！]|[\(（]\s*\d+\s*分\s*[\)）])\s*$")
@@ -217,9 +218,9 @@ def _parse_paddle_vl_blocks(raw_text: str, page_w: int, page_h: int) -> list[dic
     if stripped.startswith(("{", "[")):
         try:
             parsed = json.loads(stripped)
-            items = parsed.get("questions") or parsed.get("blocks") or (parsed if isinstance(parsed, list) else [])
+            items = parsed if isinstance(parsed, list) else (parsed.get("questions") or parsed.get("blocks") or []) if isinstance(parsed, dict) else []
             if isinstance(items, list) and items:
-                return items
+                return [item for item in items if isinstance(item, dict)]
         except json.JSONDecodeError:
             pass
     return blocks
@@ -259,15 +260,25 @@ def _prepare_blocks_and_rows(
     footer_y = int(page_h * 0.96)
     raw_blocks = []
     for l in lines:
-        txt = _SOLO_PUNCT_MATH_RE.sub(r"\1", (l.get("text") or "").strip())
+        if not isinstance(l, dict) or (normalized := _normalize_ocr_box(l)) is None:
+            continue
+        box, text = normalized
+        box = [max(0, box[0]), max(0, box[1]), min(page_w, box[2]), min(page_h, box[3])]
+        if box[2] <= box[0] or box[3] <= box[1]:
+            continue
+        txt = _SOLO_PUNCT_MATH_RE.sub(r"\1", text.strip())
         if not txt:
             continue
         if FOOTER_RE.search(txt.replace("\\_", "_")):
             continue
-        box = l["box"]
         if box[1] >= footer_y:
             continue
         poly = l.get("poly")
+        try:
+            coords = np.asarray(poly, dtype=float)
+            poly = coords.tolist() if coords.shape == (4, 2) and np.isfinite(coords).all() else None
+        except (TypeError, ValueError):
+            poly = None
         if poly and len(poly) == 4:
             cx = sum(p[0] for p in poly) * 0.25
             cy = sum(p[1] for p in poly) * 0.25
@@ -419,14 +430,14 @@ def _extract_options_from_texts(texts: list[str]) -> list[str]:
         if key not in seen:
             seen.add(key)
             uniq.append(o)
-    if len(uniq) >= 2 and all(len(o) >= 2 and o[0] in "ABCDEF" and o[1] == "." for o in uniq):
+    if len(uniq) >= 2 and all(len(o) >= 2 and o[0] in "ABCDEFGH" and o[1] == "." for o in uniq):
         uniq.sort(key=lambda o: o[0])
     return uniq
 
 
 def _is_option_row_text(txt: str) -> bool:
     s = txt.strip()
-    return bool(re.match(r"^[A-F]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s)) or (
+    return bool(re.match(r"^[A-H]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s)) or (
         bool(OPT_LOOSE_LINE_RE.match(s)) and len(s) <= 90
     )
 
@@ -712,7 +723,7 @@ def build_freeform_page_from_vlm_json(
     """将结构化 questions 列表（默认归一化 0~1000 坐标）组装为标准页面与裁剪包。"""
     if gray is None:
         gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
-    raw_qs = parsed.get("questions") or []
+    raw_qs = [q for q in (parsed.get("questions") or []) if isinstance(q, dict)]
     subject = (
         parsed.get("subject")
         if parsed.get("subject") in ("math", "en")
@@ -728,7 +739,9 @@ def build_freeform_page_from_vlm_json(
             x1, y1, x2, y2 = [float(v) for v in b]
         except (TypeError, ValueError):
             return default_box
-        sx, sy = (page_w / 1000, page_h / 1000) if (coords_normalized and max(x1, y1, x2, y2) <= 1005) else (1.0, 1.0)
+        if not np.isfinite([x1, y1, x2, y2]).all() or x2 <= x1 or y2 <= y1:
+            return default_box
+        sx, sy = (page_w / 1000, page_h / 1000) if coords_normalized else (1.0, 1.0)
         px1 = int(np.clip(round(x1 * sx), 0, page_w - 8))
         py1 = int(np.clip(round(y1 * sy), 0, page_h - 8))
         px2 = int(np.clip(round(x2 * sx), px1 + 24, page_w))
@@ -1116,7 +1129,7 @@ def build_freeform_page_from_lines(
                         if k > j:
                             break
                         continue
-                    mc = re.match(r"^\s*(\d{1,3})\s*[.．]\s*[A-F]\s*[.．]", rows[k]["text"])
+                    mc = re.match(r"^\s*(\d{1,3})\s*[.．]\s*[A-H]\s*[.．]", rows[k]["text"])
                     if mc:
                         is_cloze = True
                         cloze_qnos.add(mc.group(1))
@@ -1338,7 +1351,7 @@ def build_freeform_page_from_lines(
                     opt_lines_txt.extend(b["text"].strip() for b in kept_row_blocks)
             else:
                 # 检查题干行内部是否有行内选项（如完形 "36. A. late B. later C. latest"）
-                if r is anchor_row and re.match(r"^\s*\d{1,3}\s*[.．]\s*[A-F]\s*[.．]", row_str):
+                if r is anchor_row and re.match(r"^\s*\d{1,3}\s*[.．]\s*[A-H]\s*[.．]", row_str):
                     cloze_opt_row = True
                     m_prefix = re.match(r"^\s*\d{1,3}\s*[.．]\s*(.*)$", kept_row_blocks[0]["text"].strip())
                     if m_prefix:

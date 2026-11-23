@@ -128,7 +128,7 @@ export function createPanel(app) {
     const d = q.step_diagnosis;
     if (!d || viewStatus(q) !== 'wrong') return '';
     const set = (els, lost) => '<span class="set"><span class="bk">{</span>' +
-      [...(lost || []).map((e) => `<span class="el lost">${esc(e)}</span>`), ...(els || []).map((e) => `<span class="el">${esc(e)}</span>`)].join('<span class="cm">,</span>') + '<span class="bk">}</span></span>';
+      [...(Array.isArray(lost) ? lost : []).map((e) => `<span class="el lost">${esc(e)}</span>`), ...(Array.isArray(els) ? els : []).map((e) => `<span class="el">${esc(e)}</span>`)].join('<span class="cm">,</span>') + '<span class="bk">}</span></span>';
     return '<section class="blk"><div class="blk-h"><span>步骤诊断</span><span class="r">前后解集对比</span></div><div class="dg">' +
       (d.orig_expr ? `<div class="dg-row"><span class="dg-l">原式</span><span class="dg-e">${tex(d.orig_expr)}</span>${set(d.orig_roots)}</div>` : '') +
       (d.operation ? `<div class="dg-op"><span class="rail"></span><span>${rich(d.operation)}</span></div>` : '') +

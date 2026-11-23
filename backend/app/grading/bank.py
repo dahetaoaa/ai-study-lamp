@@ -5,19 +5,17 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import Any
 
 
 def _norm_bank_text(text: str) -> str:
-    s = unicodedata.normalize("NFKC", str(text or "")).casefold()
-    # 去掉题号前缀（如 "1.", "21.", "第1题"）
-    s = re.sub(r"^\s*(?:第?\d{1,3}\s*[.．、,，题]|[（(]\d{1,3}[）)])\s*", "", s)
-    # 合并连续下划线和括号内空格
+    s = unicodedata.normalize("NFKC", str(text or ""))
+    # 只移除题号，不把开头小数的整数部分当题号；保留数学符号、标点和变量大小写。
+    s = re.sub(r"^\s*(?:第\d{1,3}题|\d{1,3}\s*[.、](?!\d)|\(\d{1,3}\))\s*", "", s)
     s = re.sub(r"[_＿]{2,}", "_", s)
-    s = re.sub(r"[（(]\s*[A-Ha-h]?\s*[）)]", "()", s)
-    s = re.sub(r"[\s$.,，。:：;；!！?？\"'`‘’“”\-—~]", "", s)
-    return s
+    s = re.sub(r"\s+", " ", s.replace("$", "")).strip()
+    # 英文词间/数字间的空格有语义，不能把 now here 与 nowhere 合并。
+    return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", s)
 
 
 def _char_bigrams(s: str) -> set[str]:
@@ -70,12 +68,15 @@ class QuestionBank:
                         continue
                     stem = str(q.get("stem") or "")
                     opts = q.get("options") if isinstance(q.get("options"), list) else None
+                    if opts and not all(isinstance(o, str) for o in opts):
+                        continue
                     n_stem = _norm_bank_text(stem)
                     n_opts = _norm_bank_text(" ".join(opts)) if opts else ""
                     n_full = n_stem + n_opts
                     if len(n_full) < 6:
                         continue
-                    ans_disp = str(q.get("answer_display") or (ref[0] if isinstance(ref, list) else ref))
+                    display = q.get("answer_display") or ref
+                    ans_disp = str(display[0] if isinstance(display, list) else display).strip()
                     entries.append(
                         BankEntry(
                             paper_id=pid,
@@ -112,56 +113,39 @@ class QuestionBank:
             return None
         stem = str(question.get("stem") or "")
         opts = question.get("options") if isinstance(question.get("options"), list) else None
+        if opts and not all(isinstance(o, str) for o in opts):
+            return None
         n_stem = _norm_bank_text(stem)
         n_opts = _norm_bank_text(" ".join(opts)) if opts else ""
         n_full = n_stem + n_opts
         if len(n_full) < 6:
             return None
-        q_bg = _char_bigrams(n_full)
-        if not q_bg:
+        # 秒判必须能确认题目身份。相似度无法区分仅一个数字/否定词不同的题，
+        # 同题干的阅读题也可能属于另一篇文章；不确定时交给实时判题。
+        if len(n_stem) < 6 or min_score > 1:
             return None
-
-        pool = self._by_subject.get(subject, self.entries) if subject else self.entries
-        qno = str(question.get("number") or "").strip()
-
-        # 第一阶段：2-gram Jaccard / 重叠度粗筛 top-5，单题耗时 < 0.3ms
-        scored_cands: list[tuple[float, BankEntry]] = []
-        for entry in pool:
-            if qtype and entry.qtype and entry.qtype != qtype:
+        matches = []
+        observed_opts = [_norm_bank_text(o) for o in opts or []]
+        passage = _norm_bank_text(question.get("passage") or "")
+        for entry in self.entries:
+            if qtype and entry.qtype != qtype:
                 continue
-            inter = len(q_bg & entry.bigrams)
-            if inter == 0:
+            if entry.norm_stem != n_stem:
                 continue
-            denom = min(len(q_bg), len(entry.bigrams))
-            overlap = inter / max(1, denom)
-            if overlap < 0.38:
+            known_opts = [_norm_bank_text(o) for o in entry.options or []]
+            if observed_opts and observed_opts != known_opts[:len(observed_opts)]:
                 continue
-            scored_cands.append((overlap, entry))
-
-        if not scored_cands:
+            if passage and passage != _norm_bank_text(entry.passage):
+                continue
+            matches.append(entry)
+        if not matches:
             return None
-        scored_cands.sort(key=lambda item: item[0], reverse=True)
+        first = matches[0]
+        identity = (first.reference_answer, first.options, first.passage)
+        if any((e.reference_answer, e.options, e.passage) != identity for e in matches[1:]):
+            return None
+        return first
 
-        # 第二阶段：SequenceMatcher 精确校验（题干 + 选项综合相似度）
-        best_entry: BankEntry | None = None
-        best_score = 0.0
-        for _, entry in scored_cands[:6]:
-            sim_full = SequenceMatcher(None, n_full, entry.norm_full).ratio()
-            sim_stem = SequenceMatcher(None, n_stem, entry.norm_stem).ratio() if (n_stem and entry.norm_stem) else 0.0
-            score = max(sim_full, sim_stem * 0.96)
-            # 若 OCR 只看到跨页题的 A 选项，题干高度一致时额外放宽选项长度差惩罚
-            if sim_stem >= 0.85 and len(n_stem) >= 12:
-                score = max(score, sim_stem)
-            # 题号相同提供轻微优先打破平局，但不作为硬门槛（支持换排版/重编号卷）
-            if qno and entry.number == qno:
-                score = min(1.0, score + 0.02)
-            if score > best_score:
-                best_score = score
-                best_entry = entry
-
-        if best_entry is not None and best_score >= min_score:
-            return best_entry
-        return None
 
 
 def enrich_question_from_bank(question: dict[str, Any], entry: BankEntry) -> dict[str, Any]:
@@ -172,6 +156,7 @@ def enrich_question_from_bank(question: dict[str, Any], entry: BankEntry) -> dic
         "answer_display": entry.answer_display,
         "bank_matched": True,
         "bank_question_id": entry.question_id,
+        "bank_paper_id": entry.paper_id,
     }
     if entry.tag:
         enriched["tag"] = entry.tag

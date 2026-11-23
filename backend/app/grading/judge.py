@@ -134,9 +134,26 @@ class FirstLineParser:
                         break
                     hex_str = buf[i + 2 : i + 6]
                     try:
-                        out.append(chr(int(hex_str, 16)))
+                        code = int(hex_str, 16)
                     except ValueError:
                         out.append(buf[i : i + 6])
+                        i += 6
+                        continue
+                    if 0xD800 <= code <= 0xDBFF:
+                        if i + 12 > n:
+                            break
+                        try:
+                            low = int(buf[i + 8:i + 12], 16) if buf[i + 6:i + 8] == "\\u" else 0
+                        except ValueError:
+                            low = 0
+                        if 0xDC00 <= low <= 0xDFFF:
+                            out.append(chr(0x10000 + ((code - 0xD800) << 10) + low - 0xDC00))
+                            i += 12
+                            continue
+                        code = 0xFFFD
+                    elif 0xDC00 <= code <= 0xDFFF:
+                        code = 0xFFFD
+                    out.append(chr(code))
                     i += 6
                     continue
                 esc_map = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
@@ -153,6 +170,11 @@ class FirstLineParser:
     def feed(self, text):
         if self.verdict is not None:
             return None, text
+        if self._mode == "explain_first" and self._in_verdict:
+            self._verdict_buf += text
+            if len(self._verdict_buf) > 32768:
+                raise ValueError("判题输出超过上限")
+            return None, ""
         self.buffer += text
         if len(self.buffer) > 32768:
             raise ValueError("判题输出超过上限")
@@ -185,25 +207,32 @@ class FirstLineParser:
                 self._mode = "explain_first"
 
         if self._mode == "explain_first":
-            if self._in_verdict:
-                self._verdict_buf += text
-                return None, ""
-            idx = self.buffer.find(VERDICT_DELIM)
-            if idx != -1:
-                emit = self.buffer[:idx].rstrip()
-                self._verdict_buf = self.buffer[idx + len(VERDICT_DELIM) :]
+            marker = re.search(r"<\s*<\s*<\s*VERDICT\s*>\s*>\s*>", self.buffer, re.IGNORECASE)
+            # 缺失标记时也隔离行首 JSON/代码围栏，不把协议字段当讲解直播。
+            json_start = re.search(r'(?:```(?:json)?[ \t\r\n]*)?\{\s*"', self.buffer, re.IGNORECASE)
+            boundary = marker or json_start
+            if boundary is not None:
+                emit = self.buffer[:boundary.start()].rstrip()
+                self._verdict_buf = self.buffer[marker.end():] if marker else self.buffer[boundary.start():]
                 self.buffer = ""
                 self._in_verdict = True
                 if emit:
                     self._exp_streamed = True
                 return None, emit
-            # 尾部预留 len(VERDICT_DELIM) 长度，避免把跨 chunk 切开的 <<<VERDICT>>> 漏发到正文里
+            # 保留未闭合协议前缀：支持任意 token 切分及带空白的分隔符。
             keep = len(VERDICT_DELIM)
-            if len(self.buffer) <= keep:
-                return None, ""
-            emit = self.buffer[:-keep]
-            self.buffer = self.buffer[-keep:]
-            self._exp_streamed = True
+            marker_prefix = re.search(
+                r'<(?:\s*<){0,2}\s*(?:V(?:E(?:R(?:D(?:I(?:C(?:T)?)?)?)?)?)?)?\s*(?:>\s*){0,2}$',
+                self.buffer, re.IGNORECASE,
+            )
+            json_prefix = re.search(r'`{1,3}(?:j(?:s(?:o(?:n)?)?)?)?[ \t\r\n]*$|\{[ \t\r\n]*$', self.buffer, re.IGNORECASE)
+            candidates = [m.start() for m in (marker_prefix, json_prefix) if m is not None]
+            cut = max(0, len(self.buffer) - keep)
+            if candidates:
+                cut = min(cut, min(candidates))
+            emit, self.buffer = self.buffer[:cut], self.buffer[cut:]
+            if emit:
+                self._exp_streamed = True
             return None, emit
 
         if self._mode == "structured":
@@ -239,7 +268,7 @@ class FirstLineParser:
 
     @staticmethod
     def parse(line):
-        """宽松解析：去代码块标记，字段类型不对就降级；最差也从文本抽出 status，不让整题失败。"""
+        """去除代码围栏并兼容可选字段类型；缺失/损坏的判分结构不作确定判定。"""
         text = line.strip().lstrip("﻿").strip("`").strip()
         if text.lower().startswith("json"):
             text = text[4:].strip()
@@ -248,9 +277,17 @@ class FirstLineParser:
         try:
             data = json.loads(candidate)
         except json.JSONDecodeError:
-            data = None
+            # 兼容模型将 LaTeX 的 \sqrt 等写成单反斜杠；不能只抓 status
+            # 就丢弃 model_answer，否则选择题确定性复核会被绕过。
+            repaired = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', candidate)
+            try:
+                data = json.loads(repaired)
+            except json.JSONDecodeError:
+                data = None
         if isinstance(data, dict):
             explanation = data.get("explanation")
+            if data.get("student_display") is None:
+                data["student_display"] = ""
             if isinstance(data.get("step_diagnosis"), str):
                 data["step_diagnosis"] = {"summary": data["step_diagnosis"]}
             elif not isinstance(data.get("step_diagnosis"), (dict, type(None))):
@@ -269,10 +306,8 @@ class FirstLineParser:
                 return out
             except ValidationError:
                 pass
-        status = re.search(r'"status"\s*:\s*"(right|wrong|blank|uncertain)"', text)
-        if status:
-            shown = re.search(r'"student_display"\s*:\s*"([^"]*)"', text)
-            return VerdictLine(status=status.group(1), student_display=shown.group(1) if shown else "").model_dump()
+        # 截断/格式损坏的 JSON 即使含有 status 也不能形成确定判分；否则会
+        # 丢失 model_answer，绕过选择题核对，或在流尚未完整时误判。
         raise ValueError("云端首行不是合法判题JSON")
 
 
@@ -286,7 +321,14 @@ def exact_match(question, raw, low_confidence=False):
         return False
     answers = question.get("reference_answer", "")
     answers = answers if isinstance(answers, list) else [answers]
-    return any(normalize(raw) == normalize(answer) and normalize(answer) for answer in answers)
+    if question["type"] == "choice":
+        return any(normalize(raw) == normalize(answer) and normalize(answer) for answer in answers)
+    # 填空题不能丢弃小数点、逗号或括号，也不能把变量/单位大小写折叠。
+    def fill_text(value):
+        value = unicodedata.normalize("NFKC", str(value)).replace("$", "")
+        value = re.sub(r"\s+", " ", value).strip()
+        return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", value)
+    return any(fill_text(raw) == fill_text(answer) and fill_text(answer) for answer in answers)
 
 
 def answer_display_of(question) -> str:
@@ -311,7 +353,8 @@ def local_bank_verdict(question, raw, *, blank=False, low_confidence=False) -> d
     ans_disp = answer_display_of(question)
     if qtype == "choice":
         stu = unicodedata.normalize("NFKC", raw).strip().upper()
-        if not re.fullmatch(r"[A-H]", stu):
+        refs = ref if isinstance(ref, list) else [ref]
+        if not re.fullmatch(r"[A-H]", stu) or not all(re.fullmatch(r"[a-h]", normalize(a)) for a in refs):
             return None
         is_right = exact_match(question, stu, low_confidence=False)
         return {

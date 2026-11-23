@@ -60,7 +60,10 @@ def _normalize_ocr_box(blk: dict | list | tuple) -> tuple[list[int], str] | None
         return None
     if not isinstance(box, (list, tuple)) or len(box) != 4:
         return None
-    bx0, by0, bx1, by1 = [int(round(float(v))) for v in box]
+    try:
+        bx0, by0, bx1, by1 = [int(round(float(v))) for v in box]
+    except (TypeError, ValueError, OverflowError):
+        return None
     if bx1 <= bx0 or by1 <= by0:
         return None
     return [bx0, by0, bx1, by1], text
@@ -503,7 +506,10 @@ def prepare_freeform_answer_blocks(
         if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
             continue
 
-        ax, ay, aw, ah = [int(round(float(v))) for v in bbox]
+        try:
+            ax, ay, aw, ah = [int(round(float(v))) for v in bbox]
+        except (TypeError, ValueError, OverflowError):
+            continue
         x0, y0 = max(0, ax), max(0, ay)
         x1, y1 = min(page_w, ax + aw), min(page_h, ay + ah)
 

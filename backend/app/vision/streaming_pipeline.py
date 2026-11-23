@@ -65,7 +65,7 @@ class PrefetchHandle:
     hwr_ms: float = 0.0
     hwr_error: BaseException | None = None
     explain_only: bool = False
-    queue: asyncio.Queue = field(default_factory=asyncio.Queue)
+    queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=128))
     task: asyncio.Task | None = None
 
     async def cancel(self) -> None:
@@ -91,10 +91,10 @@ class FreeformPrefetcher:
         self._seg_tasks: set[asyncio.Task] = set()
         self._seg_lock = asyncio.Lock()
         self._last_sig: tuple[tuple[str, ...], int] | None = None
-        self._has_leading_passage = self._closed = False
+        self._has_leading_passage = self._closed = self._sealed = False
 
     def on_partial_blocks(self, chunk_idx: int, blocks: list[dict[str, Any]], safe_y_max: int) -> None:
-        if self._closed or self._has_leading_passage or self.warped is None or chunk_idx != 0 or safe_y_max <= 0 or not blocks:
+        if self._closed or self._sealed or self._has_leading_passage or self.warped is None or chunk_idx != 0 or safe_y_max <= 0 or not blocks:
             return
         anchors: list[str] = []
         for b in blocks:
@@ -109,17 +109,23 @@ class FreeformPrefetcher:
         snap = [dict(b) for b in blocks if isinstance(b, dict) and b.get("box") and b.get("text")]
         task = asyncio.create_task(self._process_partial(snap, int(safe_y_max)))
         self._seg_tasks.add(task)
-        task.add_done_callback(self._seg_tasks.discard)
+        def finished(done):
+            self._seg_tasks.discard(done)
+            if not done.cancelled() and done.exception() is not None:
+                log.warning("局部切题预热失败：%s", type(done.exception()).__name__)
+        task.add_done_callback(finished)
 
     async def _process_partial(self, blocks: list[dict[str, Any]], safe_y_max: int) -> None:
         async with self._seg_lock:
-            if self._closed or self._has_leading_passage or self.warped is None:
+            if self._closed or self._sealed or self._has_leading_passage or self.warped is None:
                 return
             if _has_leading_passage_blocks(blocks):
                 self._has_leading_passage = True
                 return
             prepped = [{**b, "text": html.unescape(str(b["text"])).strip()} if "&" in str(b.get("text", "")) else b for b in blocks]
             paper, page, crops = await asyncio.to_thread(build_freeform_page_from_lines, prepped, self.warped, self.page_w, self.page_h)
+            if self._closed or self._sealed:
+                return
             questions = page.get("questions") or []
             if paper.get("passages") or any(q.get("passage_id") for q in questions):
                 self._has_leading_passage = True
@@ -176,7 +182,14 @@ class FreeformPrefetcher:
             async for chunk in self.model_clients.stream(messages, prefetch_qno=handle.qno):
                 await handle.queue.put(("chunk", chunk))
             await handle.queue.put(("done", None))
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
+            # 外部 close/cancel 也必须唤醒尚在等待 HWR 的消费方。
+            if not handle.hwr_done.is_set():
+                handle.hwr_error = exc
+                handle.hwr_done.set()
+            while not handle.queue.empty():
+                handle.queue.get_nowait()
+            handle.queue.put_nowait(("error", exc))
             raise
         except Exception as exc:  # noqa: BLE001 — 延迟到消费侧按既有逻辑报错或回退
             if not handle.hwr_done.is_set():
@@ -192,22 +205,33 @@ class FreeformPrefetcher:
         handle = self._slots.pop(qno, None)
         if handle is None or (handle.hwr_done.is_set() and handle.hwr_error is not None):
             return None
+        self._taken.append(handle)  # 包括弃用槽，close 必须等待其取消完成。
         pq = handle.question
-        sim = SequenceMatcher(None, handle.stem_norm, _norm(question.get("stem", ""))).ratio()
         valid = (
             not question.get("passage") and pq.get("type") == question.get("type")
-            and len(pq.get("options") or []) == len(question.get("options") or [])
+            and [_norm(o) for o in pq.get("options") or []] == [_norm(o) for o in question.get("options") or []]
+            and all(pq.get(k) == question.get(k) for k in ("reference_answer", "bank_question_id", "bank_paper_id"))
+            and all(handle.crop.get(k) == crop.get(k) for k in ("pre_ocr_handwriting", "pre_ocr_confident", "question_jpeg"))
+            and [b.get("jpeg") for b in handle.crop.get("blocks") or []] == [b.get("jpeg") for b in crop.get("blocks") or []]
             and bool(pq.get("has_diagram", False)) == bool(question.get("has_diagram", False))
             and bool(crop.get("is_blank")) == bool(handle.crop.get("is_blank"))
-            and sim >= self.similarity_threshold
+            and handle.stem_norm == _norm(question.get("stem", ""))
         )
         if not valid:
             log.debug("丢弃预热槽 q=%s（题干或结构变化）", qno)
             if handle.task is not None and not handle.task.done():
                 handle.task.cancel()
             return None
-        self._taken.append(handle)
         return handle
+
+    async def seal(self) -> None:
+        """整页已完成后冻结槽表，阻止局部切题线程在 take 之后补建重复槽。"""
+        self._sealed = True
+        tasks = list(self._seg_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def close(self) -> None:
         if self._closed:

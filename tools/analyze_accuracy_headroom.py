@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tools"))
 
+from ocr_probe_legacy import enhance_contrast_paper, find_blank_split_y  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.engine import Engine  # noqa: E402
 from app.grading.client import ModelClients  # noqa: E402
@@ -36,8 +37,6 @@ from app.vision.page_ocr import (  # noqa: E402
     SPOTTING_OVERLAP_HALF_PX,
     PageOCRClient,
     _resize_chunk_for_spotting,
-    enhance_contrast_paper,
-    find_blank_split_y,
     rectify_paper,
 )
 from eval_freeform_videos import DATA_DIR, normalize_text  # noqa: E402
@@ -117,7 +116,7 @@ async def call_8002(http: httpx.AsyncClient, img: np.ndarray, prompt: str, max_t
         raise RuntimeError("imencode failed")
     b64 = "data:image/jpeg;base64," + base64.b64encode(enc.tobytes()).decode()
     payload = {
-        "model": "PaddleOCR-VL-1.5",
+        "model": "PaddleOCR-VL-1.6",
         "messages": [
             {
                 "role": "user",
@@ -235,7 +234,7 @@ async def main():
             fixture_template=None,
             freeform_ocr_enabled=True,
             ocr_base_url="http://127.0.0.1:8002/v1",
-            ocr_model="PaddleOCR-VL-1.5",
+            ocr_model="PaddleOCR-VL-1.6",
             hwr_base_url="http://127.0.0.1:8001/v1",
             hwr_model="Qwen3.5-2B",
             hwr_api_key="",
@@ -542,7 +541,7 @@ async def main():
                 "meta": {
                     "images_evaluated": len(all_images),
                     "total_question_instances": len(all_records),
-                    "ocr_model": "PaddleOCR-VL-1.5",
+                    "ocr_model": "PaddleOCR-VL-1.6",
                     "cloud_llm_model": settings.cloud_llm_model,
                     "cloud_llm_base_url": settings.cloud_llm_base_url,
                 },

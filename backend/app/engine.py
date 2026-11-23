@@ -287,6 +287,8 @@ class Engine:
                     cap["timings_ms"]["page_ocr_source"] = free.ocr_source
                     if prefetcher is not None:
                         cap["prefetcher"] = prefetcher
+            if prefetcher is not None:
+                await prefetcher.seal()
             if match is None:
                 await self.session.emit(
                     {"type": "page.unmatched", "capture_id": capture_id, "reason": "no_page"}
@@ -388,6 +390,9 @@ class Engine:
         if cap["match"] is None:
             self.spawn(cid, self.match_and_grade(cid, True))
         else:
+            result = self.session.data["captures"].get(cid, {}).get("grade_result", {})
+            if result.get("error_uids"):
+                cap["grade_started"] = False
             self.spawn(cid, self.grade(cid))
 
     async def grade(self, capture_id):
@@ -399,6 +404,7 @@ class Engine:
         prefetcher = cap.pop("prefetcher", None)
         if prefetcher is not None:
             cap["_active_prefetcher"] = prefetcher
+        completed = False
         try:
             match = cap["match"]
             start = perf_counter()
@@ -414,9 +420,16 @@ class Engine:
                 row.update(status="judging", explain_text="", board_steps=[])
             await self.session.emit(self.session.snapshot())
             cap["question_count"] = len(questions)
-            results = await asyncio.gather(
-                *(self.grade_question(capture_id, q, crops[q["id"]]) for q in questions)
-            )
+            question_crops = [crops[q["id"]] for q in questions]
+            question_tasks = [asyncio.create_task(self.grade_question(capture_id, q, crop))
+                              for q, crop in zip(questions, question_crops)]
+            try:
+                results = await asyncio.gather(*question_tasks)
+            finally:
+                for task in question_tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*question_tasks, return_exceptions=True)
             cap["timings_ms"]["all_explanations"] = elapsed(cap["started"])
             scored = [(q, r) for q, r in zip(questions, results) if q["type"] != "writing"]
             right = sum(r == "right" for _, r in scored)
@@ -448,8 +461,11 @@ class Engine:
                 }
             )
             await self.session.timeline("alert" if errors or uncertain else "ok", summary)
+            completed = True
             # 释放高清数组与校正结果占用，JPEG供历史浏览；保留当前20张原图支持重批。
         finally:
+            if not completed:
+                cap["grade_started"] = False
             cap.pop("_active_prefetcher", None)
             if prefetcher is not None:
                 await prefetcher.close()
@@ -664,12 +680,18 @@ class Engine:
                             explained = inline_exp
                             await self.session.emit({"type": "question.explain_delta", **context, "delta": inline_exp})
         except (TimeoutError, httpx.TimeoutException):
-            await self.session.error(
-                "CLOUD_LLM_TIMEOUT" if raw or blank else "HWR_TIMEOUT", "模型响应超时，请重试", **context
-            )
-        except (httpx.HTTPError, ValueError, KeyError, IndexError) as error:
+            if verdict_status is not None:
+                await self.session.error("EXPLANATION_FAILED", "判定已保留，讲解生成超时", **context)
+            else:
+                await self.session.error(
+                    "CLOUD_LLM_TIMEOUT" if raw or blank else "HWR_TIMEOUT", "模型响应超时，请重试", **context
+                )
+        except Exception as error:  # 单题失败不得中断其他题目并留下后台 gather 任务。
             log.warning("题目处理失败 %s：%s", uid, type(error).__name__)
-            await self.session.error("MODEL_RESPONSE_ERROR", "识别或判题服务暂不可用，请重试", **context)
+            if verdict_status is not None:
+                await self.session.error("EXPLANATION_FAILED", "判定已保留，讲解暂不可用", **context)
+            else:
+                await self.session.error("MODEL_RESPONSE_ERROR", "识别或判题服务暂不可用，请重试", **context)
         finally:
             if handle is not None:
                 await handle.cancel()

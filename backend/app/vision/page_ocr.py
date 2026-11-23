@@ -38,6 +38,7 @@ from app.vision.freeform_segmenter import (
     detect_figure_regions,
     find_underlines,
 )
+from app.vision.freeform_ink_gate import _normalize_ocr_box
 from app.vision.matcher import TemplatePage
 from app.vision.paper_rectify import (
     NORM_H,
@@ -81,6 +82,7 @@ SPOTTING_CHUNK_TARGET_W = 980
 SPOTTING_CHUNK_MAX_PIXELS = 1_000_000
 SPOTTING_OVERLAP_HALF_PX = 64
 SPOTTING_JPEG_QUALITY = 90
+SPOTTING_TIMEOUT_SECONDS = 35.0
 
 
 _TAIL_REPEAT_CHAR_RE = re.compile(r"(\S)\1{23,}$")
@@ -342,16 +344,19 @@ def merge_chunk_blocks(
     all_items: list[dict[str, Any]] = []
     for ci, (cy0, cy1, blocks) in enumerate(chunk_results):
         for b in blocks:
-            if not isinstance(b, dict) or "box" not in b:
+            if not isinstance(b, dict) or (normalized := _normalize_ocr_box(b)) is None:
                 continue
-            x0, y0, x1, y1 = b["box"]
-            py0, py1 = cy0 + y0, cy0 + y1
+            (x0, y0, x1, y1), text = normalized
+            x0, x1 = max(0, x0), min(page_w, x1)
+            py0, py1 = max(0, cy0 + y0), min(page_h, cy0 + y1)
+            if not text or x1 <= x0 or py1 <= py0:
+                continue
             poly = b.get("poly")
-            shifted_poly = (
-                [[float(p[0]), float(p[1]) + cy0] for p in poly]
-                if isinstance(poly, list) and len(poly) == 4
-                else None
-            )
+            try:
+                poly_array = np.asarray(poly, dtype=float)
+                shifted_poly = (poly_array + [0, cy0]).tolist() if poly_array.shape == (4, 2) and np.isfinite(poly_array).all() else None
+            except (TypeError, ValueError):
+                shifted_poly = None
             dist_to_cut = min(
                 (py0 - cy0) if ci > 0 else 1e9,
                 (cy1 - py1) if ci < len(chunk_results) - 1 else 1e9,
@@ -789,7 +794,7 @@ class PageOCRClient:
             buf: list[str] = []
             finish_reason: str | None = None
             aborted = False
-            async with self.clients.http.stream("POST", url, json=payload, timeout=35.0) as response:
+            async with asyncio.timeout(SPOTTING_TIMEOUT_SECONDS), self.clients.http.stream("POST", url, json=payload, timeout=35.0) as response:
                 response.raise_for_status()
                 self.clients.health["ocr_vllm"] = True
                 async for line in response.aiter_lines():
@@ -982,13 +987,24 @@ class PageOCRClient:
                 return txt_alt
             return max((txt, txt_alt), key=lambda t: sum(1 for ln in t.splitlines() if "<|LOC_" in ln))
 
-        raw_texts = await asyncio.gather(
-            *(_run_chunk(ci, cy0, cy1, raw_sub) for ci, (cy0, cy1, raw_sub) in enumerate(chunks))
-        )
+        chunk_tasks = [asyncio.create_task(_run_chunk(ci, cy0, cy1, raw_sub))
+                       for ci, (cy0, cy1, raw_sub) in enumerate(chunks)]
+        try:
+            raw_texts = await asyncio.gather(*chunk_tasks)
+        finally:
+            # gather 在一个分块失败后不会取消其他分块；必须在回退 VLM 前回收。
+            for task in chunk_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*chunk_tasks, return_exceptions=True)
         parsed_chunks: list[tuple[int, int, list[dict[str, Any]]]] = []
         for (cy0, cy1, _), raw_txt in zip(chunks, raw_texts):
             c_blocks = _parse_paddle_vl_blocks(raw_txt, page_w, cy1 - cy0)
             if c_blocks and isinstance(c_blocks[0], dict) and "stem" in c_blocks[0]:
+                if len(chunks) > 1:
+                    # 结构化题框使用分块局部坐标，不能冒充整页并丢弃其余块。
+                    # 让 extract_page 回退到整页布局解析。
+                    raise ValueError("分块 Spotting 返回了整页布局协议")
                 return await asyncio.to_thread(
                     build_freeform_page_from_vlm_json, {"questions": c_blocks}, warped, page_w, page_h
                 )

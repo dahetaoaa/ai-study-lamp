@@ -4,7 +4,7 @@
 1. 端到端全链路逐毫秒拆解（3 张代表图：数学手写 p1、英语单选 p3、英语完形 p4）：
    - rectify_paper 耗时
    - enhance_contrast_paper + find_blank_split_y + 分块 resize & JPEG 编码耗时
-   - 8002 PaddleOCR-VL-1.5 上/下半块流式 TTFT、decode 耗时、completion_tokens、实际吞吐、负载均衡差
+   - 8002 PaddleOCR-VL-1.6 上/下半块流式 TTFT、decode 耗时、completion_tokens、实际吞吐、负载均衡差
    - freeform_segmenter + freeform_ink_gate CPU 耗时
    - 8001 Qwen3.5-2B HWR 耗时（并发与单题）
    - 云端阶段（读取 untemplated_video_e2e.json + 实测 1 次真实云端 judge）及流水线流式化（Pipeline Streaming）收益估算
@@ -38,6 +38,7 @@ from transformers import AutoTokenizer
 ROOT = Path("/home/ubur/dahetao")
 sys.path.insert(0, str(ROOT / "backend"))
 
+from ocr_probe_legacy import enhance_contrast_paper, find_blank_split_y  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.grading.client import ModelClients  # noqa: E402
 from app.grading.hwr_client import _FREEFORM_PROMPT, parse_recognition  # noqa: E402
@@ -55,8 +56,6 @@ from app.vision.page_ocr import (  # noqa: E402
     SPOTTING_OVERLAP_HALF_PX,
     _align28,
     _resize_chunk_for_spotting,
-    enhance_contrast_paper,
-    find_blank_split_y,
     has_spotting_repetition,
     merge_chunk_blocks,
     rectify_paper,
@@ -64,7 +63,7 @@ from app.vision.page_ocr import (  # noqa: E402
 from app.vision.stability import DetectionConfig  # noqa: E402
 
 OCR_URL = "http://127.0.0.1:8002/v1/chat/completions"
-OCR_MODEL = "PaddleOCR-VL-1.5"
+OCR_MODEL = "PaddleOCR-VL-1.6"
 HWR_URL = "http://127.0.0.1:8001/v1/chat/completions"
 HWR_MODEL = "Qwen3.5-2B"
 
@@ -474,7 +473,7 @@ async def profile_e2e_breakdown(
             encoded_chunks.append((ci, cy0, cy1, b64_url, tw, th, jb))
         prep_encode_ms = (perf_counter() - t3) * 1000.0
 
-        # 3. 8002 PaddleOCR-VL-1.5 batch=2 stream=True (with line timestamps)
+        # 3. 8002 PaddleOCR-VL-1.6 batch=2 stream=True (with line timestamps)
         t4 = perf_counter()
         res_top, res_bot = await asyncio.gather(
             call_spotting_stream(http, encoded_chunks[0][3], max_tokens=1600, record_lines=True),
@@ -1100,7 +1099,7 @@ async def run_scheme2_crop_resize_jpeg(
 
 def analyze_scheme3_vllm_and_spec_decode(e2e_pages: dict[str, Any]) -> dict[str, Any]:
     print("\n=== [Scheme 3] vLLM 模型精度、日志检查与 Spotting N-gram 重复模式实测 ===")
-    ocr_cfg = json.loads((ROOT / "models/PaddleOCR-VL-1.5/config.json").read_text(encoding="utf-8"))
+    ocr_cfg = json.loads((ROOT / "models/PaddleOCR-VL-1.6/config.json").read_text(encoding="utf-8"))
     hwr_cfg = json.loads((ROOT / "models/Qwen3.5-2B/config.json").read_text(encoding="utf-8"))
 
     ocr_log = (ROOT / "deploy/logs/ocr.log").read_text(encoding="utf-8", errors="ignore")
@@ -1121,8 +1120,8 @@ def analyze_scheme3_vllm_and_spec_decode(e2e_pages: dict[str, Any]) -> dict[str,
         "rotary_jit_warning": "Triton kernel JIT compilation during inference: rotary_kernel" in ocr_log,
     }
 
-    # 用真实 PaddleOCR-VL-1.5 tokenizer 统计 Spotting 输出中的 <|LOC_xxx|> 占比与 N-gram 命中率
-    tok = AutoTokenizer.from_pretrained(str(ROOT / "models/PaddleOCR-VL-1.5"))
+    # 用真实 PaddleOCR-VL-1.6 tokenizer 统计 Spotting 输出中的 <|LOC_xxx|> 占比与 N-gram 命中率
+    tok = AutoTokenizer.from_pretrained(str(ROOT / "models/PaddleOCR-VL-1.6"))
     loc_token_stats: dict[str, Any] = {}
     all_chunk_token_seqs: list[list[int]] = []
 
@@ -1215,7 +1214,7 @@ def analyze_scheme3_vllm_and_spec_decode(e2e_pages: dict[str, Any]) -> dict[str,
     avg_n3_acc = round(float(np.mean([v["ngram_in_request"]["n=3"]["overall_next1_accept_rate"] for v in loc_token_stats.values()])), 4)
 
     print(
-        f"  PaddleOCR-VL-1.5: dtype={ocr_cfg.get('torch_dtype')}, model_mem={ocr_log_facts['model_memory_gib']}GiB, "
+        f"  PaddleOCR-VL-1.6: dtype={ocr_cfg.get('torch_dtype')}, model_mem={ocr_log_facts['model_memory_gib']}GiB, "
         f"cudagraph={ocr_log_facts['cudagraph_mode']}, max_kv_used={ocr_log_facts['max_kv_usage_pct_observed']}%"
     )
     print(

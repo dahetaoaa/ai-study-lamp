@@ -98,6 +98,14 @@ export const S = {
   },
 };
 
+/** 讲解失败与判题失败分开；已确定的结果不进入失败集合。 */
+export function applyQuestionError(q, ev) {
+  if (!q || ev.code === 'EXPLANATION_FAILED') return false;
+  if (q.status === 'judging') q.status = 'idle';
+  S.ui.failed.add(q.question_uid);
+  return true;
+}
+
 export const thread = (key) => S.d.threads[key] || [];
 export const capOf = (uid) => S.d.captures[S.d.questions[uid]?.capture_id];
 
