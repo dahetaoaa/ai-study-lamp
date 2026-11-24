@@ -56,6 +56,11 @@ class MistakeReviewRequest(BaseModel):
     user_answer: str = Field(default="", max_length=2000)
 
 
+class CompanionConfigRequest(BaseModel):
+    enabled: bool | None = None
+    voice_enabled: bool | None = None
+
+
 def decode_image(data):
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None or image.shape[0] * image.shape[1] > 24_000_000:
@@ -92,6 +97,7 @@ def create_app(settings=None):
         app.state.recorder = Recorder(settings, app.state.camera, app.state.engine.stability.parameters())
         app.state.engine.recorder = app.state.recorder
         app.state.voice = VoiceController(settings, app.state.session, app.state.clients)
+        app.state.engine.set_voice(app.state.voice)
         app.state.vocab = VocabController(app.state.session, app.state.voice)
         app.state.voice.vocab_handler = app.state.vocab.submit_answer
         app.state.voice.vocab_context_provider = app.state.vocab.current_asr_context
@@ -193,13 +199,35 @@ def create_app(settings=None):
     @app.get("/api/session/state")
     async def session_state():
         app.state.session.data["recording"] = app.state.recorder.status()
+        app.state.session.data["companion"] = app.state.engine.companion.state_payload()
         app.state.session.data["mistakes_review"] = await asyncio.to_thread(
             app.state.mistakes.summary_payload
         )
         return app.state.session.snapshot()
 
+    @app.get("/api/companion/state")
+    async def companion_state():
+        state = app.state.engine.companion.state_payload()
+        app.state.session.data["companion"] = state
+        return state
+
+    @app.post("/api/companion/config")
+    async def companion_config(body: CompanionConfigRequest):
+        state = app.state.engine.companion.set_config(
+            enabled=body.enabled,
+            voice_enabled=body.voice_enabled,
+        )
+        await app.state.session.emit({"type": "companion.state", **state})
+        return {"ok": True, **state, "companion": state}
+
+    @app.post("/api/companion/trigger-phone")
+    async def companion_trigger_phone():
+        state = await app.state.engine.companion.trigger_phone_alert(source="manual")
+        return {"ok": True, **state, "companion": state}
+
     @app.get("/api/knowledge/overview")
     async def knowledge_overview():
+        app.state.session.data["companion"] = app.state.engine.companion.state_payload()
         app.state.session.data["mistakes_review"] = await asyncio.to_thread(
             app.state.mistakes.summary_payload
         )
@@ -488,6 +516,12 @@ def create_app(settings=None):
                 await engine.reset_detector()
             if data.get("voice_mode") in ("vad", "ptt", "off"):
                 mode["voice_mode"] = data["voice_mode"]
+            if "companion_enabled" in data and isinstance(data["companion_enabled"], bool):
+                session.data["companion"] = engine.companion.set_config(enabled=data["companion_enabled"])
+            if "companion_voice_enabled" in data and isinstance(data["companion_voice_enabled"], bool):
+                session.data["companion"] = engine.companion.set_config(
+                    voice_enabled=data["companion_voice_enabled"]
+                )
             await session.emit(session.snapshot())
         elif typ == "vocab.start":
             session.data["mode"]["voice_target"] = "vocab"
@@ -539,6 +573,8 @@ def create_app(settings=None):
             )
             engine.captures.clear()
             engine.note_captures.clear()
+            engine.companion.reset()
+            session.data["companion"] = engine.companion.state_payload()
             await engine.reset_detector()
             session.data["recording"] = app.state.recorder.status()
             await session.emit(session.snapshot())

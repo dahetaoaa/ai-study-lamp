@@ -1,6 +1,100 @@
 // 会话状态：S.d 与后端 session.snapshot 结构完全一致（由 applyServerEvent 增量维护，逐行对齐 backend/app/state.py::_apply）；
 // S.ui / S.cam / S.voice 为纯前端状态。
 
+const COMPANION_LABELS = {
+  studying: '专注学习中',
+  idle_pen: '停笔思考中',
+  phone_detected: '检测到手机',
+  away: '暂时离座',
+  no_camera: '未接入摄像头',
+  paused: '陪伴监测已暂停',
+};
+
+export function defaultCompanion() {
+  return {
+    enabled: true,
+    voice_enabled: true,
+    status: 'studying',
+    status_label: '专注学习中',
+    seated_seconds: 0,
+    focused_seconds: 0,
+    idle_seconds: 0,
+    away_seconds: 0,
+    phone_present: false,
+    phone_streak: 0,
+    phone_alert_count: 0,
+    last_alert_text: '',
+    last_alert_at: null,
+    detector_backend: 'local_vlm',
+    privacy_note: '端侧本地识别 · 画面不出设备',
+  };
+}
+
+export function formatCompanionClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s >= 3600) {
+    const h = Math.floor(s / 3600);
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const r = String(s % 60).padStart(2, '0');
+    return `${h}:${m}:${r}`;
+  }
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function formatCompanionView(comp, { mock = false, fallbackElapsedSec = 0 } = {}) {
+  const c = { ...defaultCompanion(), ...(comp || {}) };
+  const enabled = c.enabled !== false;
+  const voiceEnabled = c.voice_enabled !== false;
+  const status = !enabled
+    ? 'paused'
+    : c.phone_present
+      ? 'phone_detected'
+      : (c.status || 'studying');
+  const statusLabel = (c.status === status && c.status_label)
+    ? c.status_label
+    : (COMPANION_LABELS[status] || '专注学习中');
+
+  let dotTone = 'ok';
+  if (status === 'phone_detected') dotTone = 'danger';
+  else if (status === 'idle_pen' || status === 'away') dotTone = 'warn';
+  else if (status === 'no_camera' || status === 'paused') dotTone = 'off';
+
+  const seatedSec = (mock && !c.seated_seconds && enabled)
+    ? Math.max(0, Math.floor(fallbackElapsedSec))
+    : Math.max(0, Math.floor(Number(c.seated_seconds) || 0));
+  const focusedSec = (mock && !c.focused_seconds && enabled)
+    ? Math.max(0, Math.floor(fallbackElapsedSec))
+    : Math.max(0, Math.floor(Number(c.focused_seconds) || 0));
+  const phoneAlertCount = Math.max(0, Math.floor(Number(c.phone_alert_count) || 0));
+  const phonePresent = Boolean(enabled && (c.phone_present || status === 'phone_detected'));
+
+  const chips = [{ cls: enabled ? 'privacy' : 'off', text: '端侧本地监测 · 画面不出设备' }];
+  if (phoneAlertCount > 0) {
+    chips.push({ cls: phonePresent ? 'danger' : 'warn', text: `手机提醒 ${phoneAlertCount} 次` });
+  } else if (status === 'idle_pen') {
+    const idleMin = Math.max(1, Math.floor((Number(c.idle_seconds) || 0) / 60));
+    chips.push({ cls: 'warn', text: `停笔满 ${idleMin} 分钟` });
+  } else if (status === 'away') {
+    chips.push({ cls: 'warn', text: '离座暂停计时' });
+  }
+
+  return {
+    enabled,
+    voiceEnabled,
+    status,
+    statusLabel,
+    dotTone,
+    seatedSeconds: seatedSec,
+    seatedClock: formatCompanionClock(seatedSec),
+    focusedSeconds: focusedSec,
+    focusedMinutes: Math.floor(focusedSec / 60),
+    phonePresent,
+    phoneAlertCount,
+    bannerText: c.last_alert_text || (voiceEnabled ? '检测到桌上有手机 · 已先语音提醒小宇' : '检测到桌上有手机'),
+    chips,
+  };
+}
+
 export function emptyData() {
   return {
     type: 'session.snapshot',
@@ -13,6 +107,7 @@ export function emptyData() {
     notes: {},
     active_note_id: null,
     mistakes_review: { items: [], due_count: 0, active_count: 0, mastered_count: 0, freshness_pct: 100 },
+    companion: defaultCompanion(),
     vocab: { active: false, status: 'idle', mode: 'shadow', source: 'en_9_u5', mistakes: [], mistakes_count: 0 },
     threads: { all: [] },
     events: [],
@@ -87,6 +182,18 @@ export function applyServerEvent(d, ev) {
     if (typeof ev.turn_seq === 'number') d.turn_seq = ev.turn_seq;
   } else if (typ === 'mistakes.updated') {
     d.mistakes_review = omit(ev, 'type');
+  } else if (typ === 'companion.state') {
+    d.companion = { ...defaultCompanion(), ...(d.companion || {}), ...omit(ev, 'type') };
+  } else if (typ === 'companion.alert') {
+    const comp = d.companion || (d.companion = defaultCompanion());
+    if (typeof ev.count === 'number') comp.phone_alert_count = ev.count;
+    if (ev.message) comp.last_alert_text = ev.message;
+    if (ev.ts) comp.last_alert_at = ev.ts;
+    if (ev.kind === 'phone') {
+      comp.phone_present = true;
+      comp.status = 'phone_detected';
+      comp.status_label = COMPANION_LABELS.phone_detected;
+    }
   }
 }
 

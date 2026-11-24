@@ -129,18 +129,23 @@
       </button>
     </div>
 
-    <div class="rail-posture">
+    <div class="rail-posture" id="railCompanion" data-companion-status="studying">
       <div class="posture-status">
-        <span class="posture-dot"></span>
-        <span id="railLampStatus">已在座 · 学习监督中</span>
+        <span class="posture-dot ok" id="railPostureDot"></span>
+        <span id="railLampStatus">专注学习中</span>
         <span class="kst-mini" data-conn-text>连接中</span>
       </div>
       <div class="posture-timer">
-        <strong>在座 <span class="num" id="railSeatClock">0:04</span></strong>
+        <strong>在座 <span class="num" id="railSeatClock">0:00</span></strong>
         <span>专注 <b class="num" id="studyMin">0</b> 分钟</span>
+        <div class="posture-ctrls">
+          <button class="posture-ctrl-btn" id="companionVoiceBtn" type="button" title="切换手机提醒语音播报">语音开</button>
+          <button class="posture-ctrl-btn" id="companionToggleBtn" type="button" title="暂停或恢复桌面陪伴监测">暂停</button>
+        </div>
       </div>
-      <div class="posture-tags">
-        <span class="posture-chip ok">坐姿端正 · 视距 38 cm</span>
+      <div class="posture-alert-banner" id="railPhoneBanner" hidden>检测到桌上有手机 · 已先语音提醒小宇</div>
+      <div class="posture-tags" id="railPostureTags">
+        <span class="posture-chip privacy">端侧本地监测 · 画面不出设备</span>
       </div>
       <span class="proto" id="footNote" hidden></span>
     </div>

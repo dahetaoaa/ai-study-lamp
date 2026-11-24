@@ -3,12 +3,13 @@
 // GJS already exposes window as a read-only alias of the global object.
 globalThis.matchMedia = () => ({ matches: false });
 
-const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote } = await import('../frontend/js/store.js');
+const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote, formatCompanionView } = await import('../frontend/js/store.js');
 const { createPanel } = await import('../frontend/js/panel.js');
 const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar.js');
 const { createNotesView } = await import('../frontend/js/notes.js');
 const { createVocabView } = await import('../frontend/js/vocab.js');
 const { createMistakesView, extractChoiceLetter } = await import('../frontend/js/mistakes.js');
+const { renderCompanionDom } = await import('../frontend/js/home.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
@@ -231,4 +232,45 @@ const mkDoneHtml = element('#vfBody').innerHTML;
 assert(mkDoneHtml.includes('已完成 2 道错题无纸化复习') && S.d.mistakes_review.due_count === 0, 'Completing drill updates due_count and shows completion card');
 mistakesView.setActive(false);
 
-print('Frontend modules loaded; 40 state and rendering regression checks passed.');
+// 端侧桌面陪伴监测（companion.state / companion.alert / 左侧栏实时联动）回归测试
+S.d = emptyData();
+assert(S.d.companion.status === 'studying' && S.d.companion.phone_alert_count === 0, 'Initial companion state initialized in emptyData');
+applyServerEvent(S.d, {
+  type: 'companion.state',
+  enabled: true,
+  voice_enabled: true,
+  status: 'studying',
+  status_label: '专注学习中',
+  seated_seconds: 754,
+  focused_seconds: 720,
+  idle_seconds: 0,
+  away_seconds: 0,
+  phone_present: false,
+  phone_alert_count: 0,
+});
+renderCompanionDom(S.d.companion, { mock: false });
+assert(element('#railLampStatus').textContent === '专注学习中', 'Rail status label shows studying');
+assert(element('#railSeatClock').textContent === '12:34' && element('#studyMin').textContent === '12', 'Rail seated clock and focus minutes reflect real seconds');
+assert(element('#railPostureDot').className.includes('ok') && element('#railPhoneBanner').hidden === true, 'Studying shows green dot and hides phone banner');
+assert(element('#railPostureTags').innerHTML.includes('端侧本地监测 · 画面不出设备') && !element('#railPostureTags').innerHTML.includes('视距 38 cm'), 'Privacy chip replaces hardcoded posture chip');
+
+applyServerEvent(S.d, {
+  type: 'companion.alert',
+  kind: 'phone',
+  message: '检测到桌上有手机 · 已先语音提醒小宇',
+  count: 2,
+  ts: '20:35:10',
+});
+assert(S.d.companion.phone_present === true && S.d.companion.phone_alert_count === 2 && S.d.companion.status === 'phone_detected', 'companion.alert merges phone status and count');
+renderCompanionDom(S.d.companion, { mock: false });
+assert(element('#railPostureDot').className.includes('danger') && element('#railLampStatus').textContent === '检测到手机', 'Phone alert switches dot to danger and status to 检测到手机');
+assert(element('#railPhoneBanner').hidden === false && element('#railPhoneBanner').textContent.includes('已先语音提醒小宇'), 'Phone alert reveals active alert banner');
+assert(element('#railPostureTags').innerHTML.includes('手机提醒 2 次'), 'Phone alert count chip rendered');
+
+applyServerEvent(S.d, { type: 'companion.state', enabled: false, voice_enabled: false, status: 'paused', status_label: '陪伴监测已暂停', phone_present: false });
+const pausedView = formatCompanionView(S.d.companion);
+assert(pausedView.dotTone === 'off' && pausedView.status === 'paused', 'Paused state maps to gray off dot');
+renderCompanionDom(S.d.companion, { mock: false });
+assert(element('#companionVoiceBtn').textContent === '静音' && element('#companionToggleBtn').textContent === '恢复', 'Mute and pause toggle labels update on state change');
+
+print('Frontend modules loaded; 51 state and rendering regression checks passed.');

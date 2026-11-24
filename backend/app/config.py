@@ -77,5 +77,14 @@ class Settings(BaseSettings):
     recording_min_free_bytes: int = 512 * 1024 * 1024
     voice_mode: str = "vad"
     vad_end_silence_ms: int = Field(default=700, ge=200, le=3000)
+    companion_enabled: bool = True
+    companion_voice_enabled: bool = True
+    companion_check_interval_s: float = Field(default=2.0, ge=0.2, le=60.0)
+    companion_phone_confirm_hits: int = Field(default=2, ge=1, le=10)
+    companion_alert_cooldown_s: float = Field(default=30.0, ge=0.0, le=600.0)
+    companion_away_seconds: float = Field(default=45.0, ge=5.0, le=600.0)
+    companion_idle_seconds: float = Field(default=180.0, ge=10.0, le=1800.0)
+    phone_detector_backend: str = "auto"  # auto | onnx | local_vlm | heuristic
+    phone_detector_onnx: Path | None = None
     opencv_threads: int = 2
     max_upload_bytes: int = 20 * 1024 * 1024

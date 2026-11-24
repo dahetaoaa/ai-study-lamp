@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from fastapi import WebSocket
 
+from app.vision.companion import STATUS_LABELS, default_companion_state
+
 
 @dataclass(eq=False)
 class Peer:
@@ -46,6 +48,7 @@ class Session:
                 "mastered_count": 0,
                 "freshness_pct": 100,
             },
+            "companion": default_companion_state(self.settings),
             "threads": {"all": []},
             "events": [],
             "study_started_at": time.time(),
@@ -158,6 +161,24 @@ class Session:
                 d["turn_seq"] = event["turn_seq"]
         elif typ == "mistakes.updated":
             d["mistakes_review"] = {k: v for k, v in event.items() if k != "type"}
+        elif typ == "companion.state":
+            d["companion"] = {
+                **default_companion_state(self.settings),
+                **d.get("companion", {}),
+                **{k: v for k, v in event.items() if k != "type"},
+            }
+        elif typ == "companion.alert":
+            comp = d.setdefault("companion", default_companion_state(self.settings))
+            if "count" in event:
+                comp["phone_alert_count"] = event["count"]
+            if "message" in event:
+                comp["last_alert_text"] = event["message"]
+            if "ts" in event:
+                comp["last_alert_at"] = event["ts"]
+            if event.get("kind") == "phone":
+                comp["phone_present"] = True
+                comp["status"] = "phone_detected"
+                comp["status_label"] = STATUS_LABELS["phone_detected"]
 
     async def timeline(self, kind, text):
         await self.emit(

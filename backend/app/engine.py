@@ -31,6 +31,7 @@ from app.notes import (
 from app.telemetry import elapsed, log, timing
 from app.vision.annotations import annotation_geometry
 from app.vision.autocapture import AutoDetector, answer_fingerprint, page_key, same_answers
+from app.vision.companion import CompanionMonitor
 from app.vision.cropper import crop_answers
 from app.vision.matcher import project, quad
 from app.vision.page_ocr import PageOCRClient, freeform_fingerprint_from_warped
@@ -54,10 +55,21 @@ def _extract_page_kwargs(extract_fn, pre_rect, on_partial):
 
 
 class Engine:
-    def __init__(self, settings, session, camera, library, clients, mistakes=None):
+    def __init__(
+        self,
+        settings,
+        session,
+        camera,
+        library,
+        clients,
+        mistakes=None,
+        voice=None,
+        companion=None,
+    ):
         self.settings, self.session, self.camera = settings, session, camera
         self.library, self.clients = library, clients
         self.mistakes = mistakes
+        self.voice = voice
         self.question_bank = QuestionBank.from_library(library)
         self.hwr = HWRClient(clients)
         self.page_ocr = PageOCRClient(clients)
@@ -77,6 +89,20 @@ class Engine:
         self.detection_state = {"reason": "starting"}
         self.monitor_task = None
         self.capture_lock = asyncio.Lock()
+        self.companion = companion or CompanionMonitor(
+            settings,
+            session=session,
+            clients=clients,
+            voice=voice,
+            is_hwr_busy=self._is_hwr_busy,
+        )
+
+    def _is_hwr_busy(self) -> bool:
+        return bool(self.tasks or self.note_tasks or self.capture_lock.locked())
+
+    def set_voice(self, voice):
+        self.voice = voice
+        self.companion.set_voice(voice)
 
     async def start(self):
         self.monitor_task = asyncio.create_task(self.monitor())
@@ -90,6 +116,7 @@ class Engine:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.companion.close()
 
     def spawn(self, capture_id, coroutine):
         task = asyncio.create_task(coroutine)
@@ -120,7 +147,7 @@ class Engine:
             self.stability.reset()
 
     async def monitor(self):
-        last_emit, last_seq = 0, -1
+        last_emit, last_companion_emit, last_seq = 0, 0.0, -1
         last_reason = None
         last_recording = None
         while True:
@@ -151,6 +178,36 @@ class Engine:
                 if state.get("reason") != last_reason:
                     last_reason = state.get("reason")
                     log.info("自动抓拍状态：%s", state)
+
+                comp_camera_ok = not (
+                    (self.camera.backend == "mock" and self.settings.camera_backend != "mock")
+                    or not frame_ts
+                    or start - frame_ts > 1
+                )
+                prev_comp_status = self.companion.status
+                prev_phone = self.companion.phone_present
+                comp_state = await asyncio.to_thread(
+                    self.companion.observe,
+                    frame,
+                    state,
+                    now=start,
+                    camera_available=comp_camera_ok,
+                )
+                self.session.data["companion"] = comp_state
+                if comp_camera_ok and (
+                    self.camera.backend != "mock" or getattr(self.camera, "injected", None) is not None
+                ):
+                    self.companion.maybe_schedule_check(frame, now=start)
+                comp_changed = (
+                    comp_state["status"] != prev_comp_status
+                    or comp_state["phone_present"] != prev_phone
+                )
+                if start - last_companion_emit >= 1.0 or (comp_changed and last_companion_emit > 0):
+                    await self.session.emit({"type": "companion.state", **comp_state})
+                    last_companion_emit = start
+                elif last_companion_emit == 0.0:
+                    last_companion_emit = start
+
                 if capture is not None:
                     if self.session.data["mode"].get("capture_target") == "notes":
                         await self.capture_note(capture, source="auto")

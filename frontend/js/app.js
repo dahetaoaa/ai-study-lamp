@@ -324,6 +324,15 @@ function handleEvent(ev) {
       mistakesView.onEvent(ev);
       home.onSessionUpdated(t);
       return;
+    case 'companion.state':
+      applyServerEvent(S.d, ev);
+      home.onSessionUpdated(t);
+      return;
+    case 'companion.alert':
+      applyServerEvent(S.d, ev);
+      toast(ev.message || '检测到桌上有手机 · 已先语音提醒小宇', 'alert');
+      home.onSessionUpdated(t);
+      return;
     case 'recording.state':
       captureControls.event(ev);
       return;
@@ -556,7 +565,6 @@ document.addEventListener('keydown', (e) => {
 function tick() {
   const now = new Date();
   $$('[data-clock]').forEach((c) => (c.textContent = hms(now)));
-  $('#studyMin').textContent = Math.max(0, Math.floor((now / 1000 - (S.d.study_started_at || now / 1000)) / 60));
   home.tick();
   if (S.cam.at && Date.now() - S.cam.at > 3000 && S.cam.stability !== 'idle') stage.status();
 }

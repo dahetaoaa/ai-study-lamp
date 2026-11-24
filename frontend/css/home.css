@@ -344,14 +344,19 @@
   transition: width 0.45s ease;
 }
 
-/* 左下角坐姿与专注监督模块 */
+/* 左下角桌面陪伴与专注监测模块 */
 .rail-posture {
   border-top: 1px solid var(--hairline);
   padding: 12px 18px 14px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   background: var(--paper-rail);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.rail-posture[data-companion-status="phone_detected"] {
+  border-top-color: rgba(200, 53, 43, 0.45);
+  background: var(--red-badge);
 }
 .posture-status {
   display: flex;
@@ -360,12 +365,33 @@
   font-size: 0.75rem;
   color: var(--ink-body);
 }
+.rail-posture[data-companion-status="phone_detected"] #railLampStatus {
+  color: var(--red-accent);
+  font-weight: 600;
+}
 .posture-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--green-accent);
   flex: none;
+}
+.posture-dot.ok {
+  background: var(--green-accent);
+}
+.posture-dot.warn {
+  background: var(--gold-accent);
+}
+.posture-dot.danger {
+  background: var(--red-accent);
+  animation: companionPulse 1.15s ease-in-out infinite;
+}
+.posture-dot.off {
+  background: var(--ink-faint);
+}
+@keyframes companionPulse {
+  0%, 100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(200, 53, 43, 0.45); }
+  55% { transform: scale(1.22); opacity: 0.86; box-shadow: 0 0 0 5px rgba(200, 53, 43, 0); }
 }
 .kst-mini {
   margin-left: auto;
@@ -374,31 +400,86 @@
 }
 .posture-timer {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  font-size: 0.81rem;
+  font-size: 0.8rem;
   color: var(--ink-muted);
 }
 .posture-timer strong {
   color: var(--ink-strong);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 600;
+}
+.posture-ctrls {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.posture-ctrl-btn {
+  font-size: 0.67rem;
+  line-height: 1.35;
+  padding: 1px 6px;
+  border-radius: 0;
+  border: 1px solid var(--hairline-strong);
+  background: var(--paper-card);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+.posture-ctrl-btn:hover {
+  border-color: var(--ink-strong);
+  color: var(--ink-strong);
+}
+.posture-ctrl-btn.muted,
+.posture-ctrl-btn.paused {
+  border-color: var(--ink-strong);
+  background: var(--ink-strong);
+  color: var(--paper-card);
+}
+.posture-alert-banner {
+  font-size: 0.71rem;
+  line-height: 1.38;
+  padding: 4px 7px;
+  border: 1px solid rgba(200, 53, 43, 0.42);
+  border-left: 2.5px solid var(--red-accent);
+  background: var(--paper-card);
+  color: var(--red-accent);
+  font-weight: 500;
 }
 .posture-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 5px;
+  margin-top: 1px;
 }
 .posture-chip {
   display: inline-flex;
   align-items: center;
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   padding: 1px 6px;
   border-radius: 0;
   border: 1px solid rgba(43, 147, 83, 0.45);
   color: var(--green-accent);
   background: transparent;
+}
+.posture-chip.privacy {
+  border-color: rgba(43, 147, 83, 0.45);
+  color: var(--green-accent);
+}
+.posture-chip.warn {
+  border-color: rgba(214, 168, 40, 0.55);
+  color: #9A7210;
+  background: var(--gold-soft);
+}
+.posture-chip.danger {
+  border-color: rgba(200, 53, 43, 0.45);
+  color: var(--red-accent);
+  background: var(--red-badge);
+}
+.posture-chip.off {
+  border-color: var(--hairline-strong);
+  color: var(--ink-muted);
 }
 
 /* ---------- 开屏主页：双科总览 (.view-overview) —— 报刊单线分栏体系 ---------- */

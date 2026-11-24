@@ -430,6 +430,19 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
         mastered_count = 0
         freshness_pct = 100 if not wrong_qs else max(25, 100 - len(wrong_qs) * 15)
 
+    comp = (session_data or {}).get("companion") or {}
+    comp_status = str(comp.get("status") or ("studying" if comp.get("enabled", True) else "paused"))
+    focused_sec = max(0, int(comp.get("focused_seconds") or 0))
+    seated_sec = max(0, int(comp.get("seated_seconds") or 0))
+    comp_status_labels = {
+        "studying": "专注学习中",
+        "idle_pen": "停笔思考中",
+        "phone_detected": "检测到手机",
+        "away": "暂时离座",
+        "no_camera": "未接入摄像头",
+        "paused": "陪伴监测已暂停",
+    }
+
     return {
         "student": {
             "name": "小宇",
@@ -438,6 +451,18 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
             "streak_days": 23,
             "knowledge_lit_pct": overall_lit_pct,
             "mistake_freshness_pct": freshness_pct,
+        },
+        "companion": {
+            "enabled": bool(comp.get("enabled", True)),
+            "voice_enabled": bool(comp.get("voice_enabled", True)),
+            "status": comp_status,
+            "status_label": str(comp.get("status_label") or comp_status_labels.get(comp_status, "专注学习中")),
+            "seated_seconds": seated_sec,
+            "focused_seconds": focused_sec,
+            "focused_minutes": focused_sec // 60,
+            "phone_present": bool(comp.get("phone_present", False)),
+            "phone_alert_count": int(comp.get("phone_alert_count") or 0),
+            "privacy_note": str(comp.get("privacy_note") or "端侧本地识别 · 画面不出设备"),
         },
         "tasks": {
             "homework": {

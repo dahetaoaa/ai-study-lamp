@@ -1,6 +1,15 @@
 // 双科总览开屏主页 + 人教版初中数学/英语全套知识图谱交互视图 + 二级功能页路由控制器。
 
-import { S, scored, viewStatus, capturesInOrder, latestEvaluatedNote } from './store.js';
+import {
+  S,
+  scored,
+  viewStatus,
+  capturesInOrder,
+  latestEvaluatedNote,
+  applyServerEvent,
+  defaultCompanion,
+  formatCompanionView,
+} from './store.js';
 import { $, $$, esc, tex } from './util.js';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -21,6 +30,55 @@ function greetingByHour(h) {
 
 function formatNum(n) {
   return Number(n || 0).toLocaleString('en-US');
+}
+
+export function renderCompanionDom(comp = S.d.companion, opts = {}) {
+  const nowSec = (opts.nowMs ?? Date.now()) / 1000;
+  const fallbackElapsedSec = Math.max(0, Math.floor(nowSec - (S.d.study_started_at || nowSec)));
+  const view = formatCompanionView(comp, { mock: opts.mock ?? S.mock, fallbackElapsedSec });
+
+  const root = $('#railCompanion');
+  if (root) root.dataset.companionStatus = view.status;
+
+  const dot = $('#railPostureDot');
+  if (dot) dot.className = `posture-dot ${view.dotTone}`;
+
+  const label = $('#railLampStatus');
+  if (label) label.textContent = view.statusLabel;
+
+  const seatClock = $('#railSeatClock');
+  if (seatClock) seatClock.textContent = view.seatedClock;
+
+  const studyMin = $('#studyMin');
+  if (studyMin) studyMin.textContent = String(view.focusedMinutes);
+
+  const voiceBtn = $('#companionVoiceBtn');
+  if (voiceBtn) {
+    voiceBtn.textContent = view.voiceEnabled ? '语音开' : '静音';
+    voiceBtn.classList.toggle('muted', !view.voiceEnabled);
+    voiceBtn.setAttribute('aria-pressed', String(view.voiceEnabled));
+  }
+
+  const toggleBtn = $('#companionToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.textContent = view.enabled ? '暂停' : '恢复';
+    toggleBtn.classList.toggle('paused', !view.enabled);
+    toggleBtn.setAttribute('aria-pressed', String(!view.enabled));
+  }
+
+  const banner = $('#railPhoneBanner');
+  if (banner) {
+    banner.hidden = !view.phonePresent;
+    banner.textContent = view.bannerText;
+  }
+
+  const tags = $('#railPostureTags');
+  if (tags) {
+    tags.innerHTML = view.chips
+      .map((ch) => `<span class="posture-chip ${esc(ch.cls)}">${esc(ch.text)}</span>`)
+      .join('');
+  }
+  return view;
 }
 
 export function createHomeAndGraph(app) {
@@ -140,12 +198,41 @@ export function createHomeAndGraph(app) {
     const name = state.overview?.student?.name || '小宇';
     $('#ovDateLine').textContent = `${m}月${d}日 ${wd} · ${term}`;
     $('#ovGreeting').textContent = `${greetingByHour(now.getHours())}，${name}`;
+    renderCompanionDom(S.d.companion, { mock: S.mock, nowMs: now.getTime() });
+  }
 
-    // 在座计时器 mm:ss
-    const elapsedSec = Math.max(4, Math.floor(now / 1000 - (S.d.study_started_at || now / 1000)) + 4);
-    const mm = Math.floor(elapsedSec / 60);
-    const ss = String(elapsedSec % 60).padStart(2, '0');
-    $('#railSeatClock').textContent = `${mm}:${ss}`;
+  async function updateCompanionConfig(patch) {
+    const cur = S.d.companion || (S.d.companion = defaultCompanion());
+    Object.assign(cur, patch);
+    if (patch.enabled === false) {
+      cur.status = 'paused';
+      cur.status_label = '陪伴监测已暂停';
+      cur.phone_present = false;
+    } else if (patch.enabled === true && cur.status === 'paused') {
+      cur.status = 'studying';
+      cur.status_label = '专注学习中';
+    }
+    renderCompanionDom(cur, { mock: S.mock });
+    if (S.mock) return;
+    try {
+      const r = await fetch('api/companion/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        applyServerEvent(S.d, { type: 'companion.state', ...(data.companion || data) });
+        renderCompanionDom(S.d.companion, { mock: S.mock });
+        return;
+      }
+    } catch {
+      /* 网络抖动时回退 WS 控制帧 */
+    }
+    const modeMsg = { type: 'session.set_mode' };
+    if (typeof patch.enabled === 'boolean') modeMsg.companion_enabled = patch.enabled;
+    if (typeof patch.voice_enabled === 'boolean') modeMsg.companion_voice_enabled = patch.voice_enabled;
+    app.send?.(modeMsg);
   }
 
   function setRingPct(circleEl, valEl, pct) {
@@ -207,6 +294,8 @@ export function createHomeAndGraph(app) {
     const vocabMistakes = Number(S.d.vocab?.mistakes_count ?? state.overview?.tasks?.vocab?.mistakes_count ?? 0);
     $('#fnVocabSub').textContent = vocabMistakes ? `推荐 12 词 · 错词 ${vocabMistakes}` : '智能推荐 12 词';
     $('#fnVocabStat').textContent = vocabMistakes ? `错词本 ${vocabMistakes} 词` : '推荐 12 词';
+
+    renderCompanionDom(S.d.companion, { mock: S.mock });
   }
 
   function renderOverview() {
@@ -713,6 +802,14 @@ export function createHomeAndGraph(app) {
   $('#lampPillClose').addEventListener('click', () => {
     state.pillDismissed = true;
     $('#lampPill').hidden = true;
+  });
+  $('#companionVoiceBtn')?.addEventListener('click', () => {
+    const cur = S.d.companion || defaultCompanion();
+    updateCompanionConfig({ voice_enabled: cur.voice_enabled === false });
+  });
+  $('#companionToggleBtn')?.addEventListener('click', () => {
+    const cur = S.d.companion || defaultCompanion();
+    updateCompanionConfig({ enabled: cur.enabled === false });
   });
 
   $('#kgSearch').addEventListener('input', (e) => {
