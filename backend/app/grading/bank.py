@@ -11,7 +11,7 @@ from typing import Any
 def _norm_bank_text(text: str) -> str:
     s = unicodedata.normalize("NFKC", str(text or ""))
     # 只移除题号，不把开头小数的整数部分当题号；保留数学符号、标点和变量大小写。
-    s = re.sub(r"^\s*(?:第\d{1,3}题|\d{1,3}\s*[.、](?!\d)|\(\d{1,3}\))\s*", "", s)
+    s = re.sub(r"^\s*(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[.、](?!\d)|\(\d{1,3}\))\s*", "", s)
     s = re.sub(r"[_＿]{2,}", "_", s)
     s = re.sub(r"\s+", " ", s.replace("$", "")).strip()
     # 英文词间/数字间的空格有语义，不能把 now here 与 nowhere 合并。
@@ -136,14 +136,11 @@ def infer_question_section(question: dict[str, Any], *, subject: str | None = No
 
 def _norm_variant_stem(text: str) -> str:
     """对动态注册的变式题题干做上标/下标/LaTeX 符号统一，兼容小票打印后 OCR 回读的格式差异。"""
-    s = str(text or "")
+    s = re.sub(r"\^\{([+-]?\d+)\}", r"^\1", str(text or "").replace("**", "^"))
     for sup, rep in (("²", "^2"), ("³", "^3"), ("⁴", "^4"), ("₁", "_1"), ("₂", "_2")):
         s = s.replace(sup, rep)
-    s = unicodedata.normalize("NFKC", s)
-    s = re.sub(r"^\s*(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[.、](?!\d)|\(\d{1,3}\))\s*", "", s)
     s = (
-        s.replace("$", "")
-        .replace("\\times", "*")
+        s.replace("\\times", "*")
         .replace("\\div", "/")
         .replace("\\cdot", "*")
         .replace("×", "*")
@@ -152,9 +149,7 @@ def _norm_variant_stem(text: str) -> str:
         .replace("−", "-")
     )
     s = re.sub(r"\\(?:left|right)\b", "", s)
-    s = re.sub(r"[_＿]{2,}", "_", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", s)
+    return _norm_bank_text(s)
 
 
 @dataclass(frozen=True)
@@ -341,7 +336,7 @@ class QuestionBank:
                         continue
                 elif qtype == "choice":
                     continue
-                if entry.norm_stem != n_stem and _norm_variant_stem(entry.stem) != n_var_stem:
+                if _norm_variant_stem(entry.stem) != n_var_stem:
                     continue
                 if observed_opts:
                     known_opts = [_norm_bank_text(o) for o in entry.options or []]

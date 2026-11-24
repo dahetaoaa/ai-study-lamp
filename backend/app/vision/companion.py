@@ -10,6 +10,7 @@ import asyncio
 import base64
 import json
 import re
+import threading
 import time
 from pathlib import Path
 from time import perf_counter
@@ -272,82 +273,97 @@ class CompanionMonitor:
         self._ort_session = None
         self._ort_failed = False
         self._check_task: asyncio.Task | None = None
+        self._local_http: httpx.AsyncClient | None = None
+        self._state_lock = threading.RLock()
+        self._generation: int = 0
         self.reset()
 
     def reset(self):
-        self.status: str = "studying" if self.enabled else "paused"
-        self._base_desk_status: str = "studying"
-        self.seated_seconds: float = 0.0
-        self.focused_seconds: float = 0.0
-        self.idle_seconds: float = 0.0
-        self.away_seconds: float = 0.0
-        self.phone_present: bool = False
-        self.phone_streak: int = 0
-        self.phone_alert_count: int = 0
-        self.last_alert_at: str | None = None
-        self.last_alert_text: str = ""
-        self.detector_backend: str = resolve_initial_backend(self.settings)
+        with self._state_lock:
+            self._generation += 1
+            self.status: str = "studying" if self.enabled else "paused"
+            self._base_desk_status: str = "studying"
+            self.seated_seconds: float = 0.0
+            self.focused_seconds: float = 0.0
+            self.idle_seconds: float = 0.0
+            self.away_seconds: float = 0.0
+            self.phone_present: bool = False
+            self.phone_streak: int = 0
+            self._phone_from_detector: bool = False
+            self.phone_alert_count: int = 0
+            self.last_alert_at: str | None = None
+            self.last_alert_text: str = ""
+            self.detector_backend: str = resolve_initial_backend(self.settings)
 
-        self._last_observe_at: float | None = None
-        self._idle_since: float | None = None
-        self._away_since: float | None = None
-        self._last_check_at: float | None = None
-        self._last_vlm_query_at: float | None = None
-        self._last_alert_mono: float | None = None
-        self._manual_phone_until: float = 0.0
-        self._vlm_backoff_until: float = 0.0
-        self._prev_blur: np.ndarray | None = None
-        self._last_checked_gray: np.ndarray | None = None
+            self._last_observe_at: float | None = None
+            self._idle_since: float | None = None
+            self._away_since: float | None = None
+            self._last_check_at: float | None = None
+            self._last_vlm_query_at: float | None = None
+            self._last_alert_mono: float | None = None
+            self._manual_phone_until: float = 0.0
+            self._vlm_backoff_until: float = 0.0
+            self._prev_blur: np.ndarray | None = None
+            self._last_checked_gray: np.ndarray | None = None
 
     def set_voice(self, voice):
         self.voice = voice
 
     def set_config(self, *, enabled: bool | None = None, voice_enabled: bool | None = None) -> dict[str, Any]:
-        if enabled is not None:
-            was_enabled = self.enabled
-            self.enabled = bool(enabled)
-            if not self.enabled:
-                self.status = "paused"
-                self.phone_present = False
-                self.phone_streak = 0
-                self._manual_phone_until = 0.0
-                self._idle_since = None
-                self._away_since = None
-                self.idle_seconds = 0.0
-                self.away_seconds = 0.0
-            elif not was_enabled:
-                self.status = self._base_desk_status or "studying"
-                self._last_observe_at = None
-        if voice_enabled is not None:
-            self.voice_enabled = bool(voice_enabled)
-        return self.state_payload()
+        with self._state_lock:
+            if enabled is not None:
+                was_enabled = self.enabled
+                self.enabled = bool(enabled)
+                if self.enabled != was_enabled:
+                    self._generation += 1
+                if not self.enabled:
+                    self.status = "paused"
+                    self.phone_present = False
+                    self.phone_streak = 0
+                    self._phone_from_detector = False
+                    self._manual_phone_until = 0.0
+                    self._idle_since = None
+                    self._away_since = None
+                    self.idle_seconds = 0.0
+                    self.away_seconds = 0.0
+                elif not was_enabled:
+                    self.status = self._base_desk_status or "studying"
+                    self._last_observe_at = None
+            if voice_enabled is not None:
+                self.voice_enabled = bool(voice_enabled)
+            return self.state_payload()
 
     def state_payload(self) -> dict[str, Any]:
-        status = "paused" if not self.enabled else self.status
-        return {
-            "enabled": self.enabled,
-            "voice_enabled": self.voice_enabled,
-            "status": status,
-            "status_label": STATUS_LABELS.get(status, "专注学习中"),
-            "seated_seconds": int(round(self.seated_seconds)),
-            "focused_seconds": int(round(self.focused_seconds)),
-            "idle_seconds": int(round(self.idle_seconds)),
-            "away_seconds": int(round(self.away_seconds)),
-            "phone_present": self.phone_present,
-            "phone_streak": self.phone_streak,
-            "phone_alert_count": self.phone_alert_count,
-            "last_alert_text": self.last_alert_text,
-            "last_alert_at": self.last_alert_at,
-            "detector_backend": self.detector_backend,
-            "privacy_note": PRIVACY_NOTE,
-        }
+        with self._state_lock:
+            status = "paused" if not self.enabled else self.status
+            return {
+                "enabled": self.enabled,
+                "voice_enabled": self.voice_enabled,
+                "status": status,
+                "status_label": STATUS_LABELS.get(status, "专注学习中"),
+                "seated_seconds": int(round(self.seated_seconds)),
+                "focused_seconds": int(round(self.focused_seconds)),
+                "idle_seconds": int(round(self.idle_seconds)),
+                "away_seconds": int(round(self.away_seconds)),
+                "phone_present": self.phone_present,
+                "phone_streak": self.phone_streak,
+                "phone_alert_count": self.phone_alert_count,
+                "last_alert_text": self.last_alert_text,
+                "last_alert_at": self.last_alert_at,
+                "detector_backend": self.detector_backend,
+                "privacy_note": PRIVACY_NOTE,
+            }
 
     def _compute_frame_signals(self, frame: np.ndarray) -> tuple[float, bool, float]:
         small, gray = _small_bgr_and_gray(frame)
         gray_blur = _blur3(gray)
-        diff = _blur_diff(gray_blur, self._prev_blur)
+        with self._state_lock:
+            generation, prev_blur = self._generation, self._prev_blur
+        diff = _blur_diff(gray_blur, prev_blur)
         motion_score = float(diff.mean()) if diff is not None else 0.0
-        self._prev_blur = gray_blur
+        with self._state_lock:
+            if generation == self._generation:
+                self._prev_blur = gray_blur
         paper_ratio, hand_present = _analyze_paper_and_hand(small, gray)
         return paper_ratio, hand_present, motion_score
 
@@ -361,20 +377,6 @@ class CompanionMonitor:
     ) -> dict[str, Any]:
         """利用实时帧与已有检测指标更新在座/专注/停笔/离座状态（纯本地轻量计算，不阻塞主循环）。"""
         ts = perf_counter() if now is None else float(now)
-        is_first = self._last_observe_at is None
-        dt = 0.0 if is_first else max(0.0, ts - self._last_observe_at)
-        self._last_observe_at = ts
-
-        if not self.enabled:
-            self.status = "paused"
-            self._idle_since = None
-            self._away_since = None
-            self.idle_seconds = 0.0
-            self.away_seconds = 0.0
-            self.phone_present = False
-            self.phone_streak = 0
-            return self.state_payload()
-
         reason = (detection_state or {}).get("reason")
         has_state_signals = isinstance(detection_state, dict) and (
             "paper_ratio" in detection_state
@@ -383,75 +385,112 @@ class CompanionMonitor:
         )
         has_frame = frame is not None and getattr(frame, "size", 0) > 0
 
+        with self._state_lock:
+            generation = self._generation
+        # 耗时图像特征计算放在锁外执行，避免阻塞事件循环上的配置切换或人工触发接口。
+        computed_signals: tuple[float, bool, float] | None = None
         if (
-            not camera_available
-            or reason in ("no_camera", "camera_stalled")
-            or (not has_frame and not has_state_signals)
+            self.enabled
+            and camera_available
+            and reason not in ("no_camera", "camera_stalled")
+            and (has_frame or has_state_signals)
+            and not has_state_signals
         ):
-            self.status = "no_camera"
-            self._idle_since = None
-            self._away_since = None
-            self.idle_seconds = 0.0
-            self.away_seconds = 0.0
+            computed_signals = self._compute_frame_signals(frame)
+
+        with self._state_lock:
+            if generation != self._generation:
+                return self.state_payload()
+            is_first = self._last_observe_at is None
+            dt = 0.0 if is_first else max(0.0, ts - self._last_observe_at)
+            self._last_observe_at = ts
+
+            if not self.enabled:
+                self.status = "paused"
+                self._idle_since = None
+                self._away_since = None
+                self.idle_seconds = 0.0
+                self.away_seconds = 0.0
+                self.phone_present = False
+                self.phone_streak = 0
+                self._phone_from_detector = False
+                self._manual_phone_until = 0.0
+                return self.state_payload()
+
+            if (
+                not camera_available
+                or reason in ("no_camera", "camera_stalled")
+                or (not has_frame and not has_state_signals)
+            ):
+                if self.status != "no_camera":
+                    self._generation += 1
+                self.status = "no_camera"
+                self.phone_present = False
+                self.phone_streak = 0
+                self._phone_from_detector = False
+                self._manual_phone_until = 0.0
+                self._last_observe_at = None
+                self._idle_since = None
+                self._away_since = None
+                self.idle_seconds = 0.0
+                self.away_seconds = 0.0
+                return self.state_payload()
+
+            if has_state_signals:
+                paper_ratio = float(detection_state.get("paper_ratio", 0.0))
+                hand_present = bool(detection_state.get("hand_present", False))
+                motion_score = float(detection_state.get("motion_score", 0.0))
+            else:
+                paper_ratio, hand_present, motion_score = computed_signals or (0.0, False, 0.0)
+
+            paper_present = paper_ratio > 0.18
+            # Stability 首帧无前帧差分时会给出 motion_score=100.0，过滤首帧初始化哨兵值。
+            active_motion = motion_score >= 1.2 and not (is_first and motion_score >= 99.0)
+
+            if hand_present or active_motion:
+                self._idle_since = None
+                self._away_since = None
+                self.idle_seconds = 0.0
+                self.away_seconds = 0.0
+                self._base_desk_status = "studying"
+            elif paper_present:
+                self._away_since = None
+                self.away_seconds = 0.0
+                if self._idle_since is None:
+                    self._idle_since = ts
+                self.idle_seconds = max(0.0, ts - self._idle_since)
+                if self.idle_seconds >= self.idle_threshold_s:
+                    self._base_desk_status = "idle_pen"
+                else:
+                    self._base_desk_status = "studying"
+            else:
+                self._idle_since = None
+                self.idle_seconds = 0.0
+                if self._away_since is None:
+                    self._away_since = ts
+                self.away_seconds = max(0.0, ts - self._away_since)
+                if self.away_seconds >= self.away_threshold_s:
+                    self._base_desk_status = "away"
+                else:
+                    self._base_desk_status = "studying"
+
+            if self._manual_phone_until > 0 and ts >= self._manual_phone_until:
+                self._manual_phone_until = 0.0
+                if not self._phone_from_detector:
+                    self.phone_present = False
+                    self.phone_streak = 0
+
+            if self.phone_present:
+                self.status = "phone_detected"
+            else:
+                self.status = self._base_desk_status
+
+            if self.status != "away":
+                self.seated_seconds += dt
+            if self.status == "studying":
+                self.focused_seconds += dt
+
             return self.state_payload()
-
-        if has_state_signals:
-            paper_ratio = float(detection_state.get("paper_ratio", 0.0))
-            hand_present = bool(detection_state.get("hand_present", False))
-            motion_score = float(detection_state.get("motion_score", 0.0))
-        else:
-            paper_ratio, hand_present, motion_score = self._compute_frame_signals(frame)
-
-        paper_present = paper_ratio > 0.18
-        # Stability 首帧无前帧差分时会给出 motion_score=100.0，过滤首帧初始化哨兵值。
-        active_motion = motion_score >= 1.2 and not (is_first and motion_score >= 99.0)
-
-        if hand_present or active_motion:
-            self._idle_since = None
-            self._away_since = None
-            self.idle_seconds = 0.0
-            self.away_seconds = 0.0
-            self._base_desk_status = "studying"
-        elif paper_present:
-            self._away_since = None
-            self.away_seconds = 0.0
-            if self._idle_since is None:
-                self._idle_since = ts
-            self.idle_seconds = max(0.0, ts - self._idle_since)
-            if self.idle_seconds >= self.idle_threshold_s:
-                self._base_desk_status = "idle_pen"
-            else:
-                self._base_desk_status = "studying"
-        else:
-            self._idle_since = None
-            self.idle_seconds = 0.0
-            if self._away_since is None:
-                self._away_since = ts
-            self.away_seconds = max(0.0, ts - self._away_since)
-            if self.away_seconds >= self.away_threshold_s:
-                self._base_desk_status = "away"
-            else:
-                self._base_desk_status = "studying"
-
-        if (
-            self._manual_phone_until > 0
-            and ts >= self._manual_phone_until
-            and self.phone_streak < self.phone_confirm_hits
-        ):
-            self._manual_phone_until = 0.0
-            self.phone_present = False
-
-        if self.phone_present:
-            self.status = "phone_detected"
-        else:
-            self.status = self._base_desk_status
-
-        if self.status != "away":
-            self.seated_seconds += dt
-        if self.status == "studying":
-            self.focused_seconds += dt
-
-        return self.state_payload()
 
     def _run_onnx_phone(self, frame: np.ndarray) -> bool | None:
         if self._ort_failed or not self.onnx_path or not self.onnx_path.is_file():
@@ -489,23 +528,28 @@ class CompanionMonitor:
 
     def _should_query_vlm(self, frame: np.ndarray, ts: float) -> bool:
         """快速 OpenCV 预筛：若已处于离座静止且画面无变化，直接跳过 VLM 推理节省算力。"""
+        with self._state_lock:
+            generation = self._generation
         _, gray = _small_bgr_and_gray(frame)
-        if self.phone_present or self.phone_streak > 0 or self._last_checked_gray is None:
-            self._last_checked_gray = gray
-            return True
-        if gray.shape != self._last_checked_gray.shape:
-            self._last_checked_gray = gray
-            return True
-        mean_diff = float(cv2.absdiff(gray, self._last_checked_gray).mean())
-        if mean_diff >= 0.8:
-            self._last_checked_gray = gray
-            return True
-        if self.status == "away":
+        with self._state_lock:
+            if generation != self._generation:
+                return False
+            if self.phone_present or self.phone_streak > 0 or self._last_checked_gray is None:
+                self._last_checked_gray = gray
+                return True
+            if gray.shape != self._last_checked_gray.shape:
+                self._last_checked_gray = gray
+                return True
+            mean_diff = float(cv2.absdiff(gray, self._last_checked_gray).mean())
+            if mean_diff >= 0.8:
+                self._last_checked_gray = gray
+                return True
+            if self.status == "away":
+                return False
+            if self._last_vlm_query_at is None or (ts - self._last_vlm_query_at) >= 6.0:
+                self._last_checked_gray = gray
+                return True
             return False
-        if self._last_vlm_query_at is None or (ts - self._last_vlm_query_at) >= 6.0:
-            self._last_checked_gray = gray
-            return True
-        return False
 
     async def _detect_phone_local_vlm(self, frame: np.ndarray, ts: float) -> tuple[bool, str, bool]:
         """调用本机回环 Qwen3.5-2B 进行轻量缩略图手机判别；返回值：(detected, backend, skipped)。"""
@@ -547,11 +591,15 @@ class CompanionMonitor:
         slots = getattr(self.clients, "hwr_slots", None)
         endpoint = hwr_url.rstrip("/") + "/chat/completions"
 
+        if self._local_http is None:
+            # Dedicated transport: environment HTTP(S)_PROXY and redirects must
+            # never carry monitoring frames outside the loopback interface.
+            self._local_http = httpx.AsyncClient(trust_env=False, follow_redirects=False)
         try:
             if slots is not None:
                 async with slots:
                     async with asyncio.timeout(3.5):
-                        resp = await self.clients.http.post(
+                        resp = await self._local_http.post(
                             endpoint,
                             headers=headers,
                             json=payload,
@@ -559,7 +607,7 @@ class CompanionMonitor:
                         )
             else:
                 async with asyncio.timeout(3.5):
-                    resp = await self.clients.http.post(
+                    resp = await self._local_http.post(
                         endpoint,
                         headers=headers,
                         json=payload,
@@ -581,25 +629,35 @@ class CompanionMonitor:
         frame: np.ndarray,
         *,
         now: float | None = None,
+        generation: int | None = None,
     ) -> dict[str, Any]:
         """对单帧执行端侧手机检测，并按连续命中阈值与冷却窗口更新状态与语音提醒。"""
         ts = perf_counter() if now is None else float(now)
+        if generation is None:
+            generation = self._generation
         if not self.enabled or frame is None or getattr(frame, "size", 0) == 0:
             return self.state_payload()
 
         pref = self.backend_pref
         if pref in ("onnx", "auto") and self.onnx_path and self.onnx_path.is_file() and not self._ort_failed:
             onnx_res = await asyncio.to_thread(self._run_onnx_phone, frame)
+            if generation is not None and generation != self._generation:
+                return self.state_payload()
             if onnx_res is not None:
                 return await self.record_phone_observation(onnx_res, backend="onnx", now=ts)
 
         if pref in ("local_vlm", "auto"):
             detected, backend, skipped = await self._detect_phone_local_vlm(frame, ts)
+            if generation is not None and generation != self._generation:
+                return self.state_payload()
             if skipped:
-                self.detector_backend = backend
+                with self._state_lock:
+                    self.detector_backend = backend
                 return self.state_payload()
             return await self.record_phone_observation(detected, backend=backend, now=ts)
 
+        if generation is not None and generation != self._generation:
+            return self.state_payload()
         return await self.record_phone_observation(False, backend="heuristic", now=ts)
 
     async def record_phone_observation(
@@ -611,37 +669,47 @@ class CompanionMonitor:
     ) -> dict[str, Any]:
         """记录一次手机检测布尔结果；连续命中达标且过冷却期才真正触发提醒，防止单帧误报。"""
         ts = perf_counter() if now is None else float(now)
-        if backend:
-            self.detector_backend = backend
-        if not self.enabled:
-            return self.state_payload()
+        fire_alert = False
+        emit_state_payload: dict[str, Any] | None = None
 
-        if detected:
-            self.phone_streak += 1
-            if self.phone_streak >= self.phone_confirm_hits:
-                was_present = self.phone_present
-                self.phone_present = True
-                self.status = "phone_detected"
-                cooldown_elapsed = (
-                    self._last_alert_mono is None
-                    or (ts - self._last_alert_mono) >= self.alert_cooldown_s
-                )
-                if cooldown_elapsed:
-                    await self._fire_phone_alert(now=ts, source="detector")
-                elif not was_present and self.session is not None:
-                    self.session.data["companion"] = self.state_payload()
-                    await self.session.emit({"type": "companion.state", **self.state_payload()})
-        else:
-            self.phone_streak = 0
-            if ts >= self._manual_phone_until:
-                was_present = self.phone_present
-                self._manual_phone_until = 0.0
-                self.phone_present = False
-                if self.status == "phone_detected":
-                    self.status = self._base_desk_status
-                if was_present and self.session is not None:
-                    self.session.data["companion"] = self.state_payload()
-                    await self.session.emit({"type": "companion.state", **self.state_payload()})
+        with self._state_lock:
+            if backend:
+                self.detector_backend = backend
+            if not self.enabled:
+                return self.state_payload()
+
+            if detected:
+                self.phone_streak += 1
+                if self.phone_streak >= self.phone_confirm_hits:
+                    was_present = self.phone_present
+                    self.phone_present = True
+                    self._phone_from_detector = True
+                    self.status = "phone_detected"
+                    cooldown_elapsed = (
+                        self._last_alert_mono is None
+                        or (ts - self._last_alert_mono) >= self.alert_cooldown_s
+                    )
+                    if cooldown_elapsed:
+                        fire_alert = True
+                    elif not was_present:
+                        emit_state_payload = self.state_payload()
+            else:
+                self.phone_streak = 0
+                self._phone_from_detector = False
+                if ts >= self._manual_phone_until:
+                    was_present = self.phone_present
+                    self._manual_phone_until = 0.0
+                    self.phone_present = False
+                    if self.status == "phone_detected":
+                        self.status = self._base_desk_status
+                    if was_present:
+                        emit_state_payload = self.state_payload()
+
+        if fire_alert:
+            await self._fire_phone_alert(now=ts, source="detector")
+        elif emit_state_payload is not None and self.session is not None:
+            self.session.data["companion"] = emit_state_payload
+            await self.session.emit({"type": "companion.state", **emit_state_payload})
 
         return self.state_payload()
 
@@ -654,58 +722,69 @@ class CompanionMonitor:
     ) -> dict[str, Any]:
         """显式触发一次手机提醒（用于演示兜底或联调测试，跳过连续帧等待，完整走状态/时间线/TTS）。"""
         ts = perf_counter() if now is None else float(now)
-        if not self.enabled:
-            self.enabled = True
-        self.phone_streak = max(self.phone_streak, self.phone_confirm_hits)
-        self.phone_present = True
-        self.status = "phone_detected"
-        self._manual_phone_until = ts + 8.0
+        with self._state_lock:
+            if not self.enabled:
+                self.enabled = True
+            self.phone_streak = max(self.phone_streak, self.phone_confirm_hits)
+            self.phone_present = True
+            self._phone_from_detector = False
+            self.status = "phone_detected"
+            self._manual_phone_until = ts + 8.0
 
-        cooldown_ok = (
-            not respect_cooldown
-            or self._last_alert_mono is None
-            or (ts - self._last_alert_mono) >= self.alert_cooldown_s
-        )
+            cooldown_ok = (
+                not respect_cooldown
+                or self._last_alert_mono is None
+                or (ts - self._last_alert_mono) >= self.alert_cooldown_s
+            )
+            payload = self.state_payload()
+
         if cooldown_ok:
             await self._fire_phone_alert(now=ts, source=source)
         elif self.session is not None:
-            self.session.data["companion"] = self.state_payload()
-            await self.session.emit({"type": "companion.state", **self.state_payload()})
+            self.session.data["companion"] = payload
+            await self.session.emit({"type": "companion.state", **payload})
         return self.state_payload()
 
     async def _fire_phone_alert(self, *, now: float, source: str = "detector"):
-        self.phone_alert_count += 1
-        self._last_alert_mono = now
-        wall_ts = time.strftime("%H:%M:%S")
-        self.last_alert_at = wall_ts
-
+        generation = self._generation
         will_speak = bool(self.voice_enabled and _is_voice_idle(self.voice))
-        message = DEFAULT_PHONE_ALERT_MESSAGE if self.voice_enabled else MUTED_PHONE_ALERT_MESSAGE
-        timeline_text = DEFAULT_PHONE_TIMELINE_TEXT if self.voice_enabled else MUTED_PHONE_TIMELINE_TEXT
-        self.last_alert_text = message
+        if will_speak:
+            try:
+                will_speak = await self.voice.speak_text(DEFAULT_PHONE_VOICE_REMINDER, reason="companion_phone") is not False
+            except Exception:  # noqa: BLE001
+                will_speak = False
+                log.exception("手机提醒语音播报失败")
+        with self._state_lock:
+            if generation != self._generation or not self.enabled:
+                return
+            self.phone_alert_count += 1
+            self._last_alert_mono = now
+            wall_ts = time.strftime("%H:%M:%S")
+            self.last_alert_at = wall_ts
+
+            message = DEFAULT_PHONE_ALERT_MESSAGE if will_speak else MUTED_PHONE_ALERT_MESSAGE
+            timeline_text = DEFAULT_PHONE_TIMELINE_TEXT if will_speak else MUTED_PHONE_TIMELINE_TEXT
+            self.last_alert_text = message
+            count_val = self.phone_alert_count
+            voice_on = self.voice_enabled
+            payload = self.state_payload()
 
         if self.session is not None:
-            self.session.data["companion"] = self.state_payload()
+            self.session.data["companion"] = payload
             await self.session.emit(
                 {
                     "type": "companion.alert",
                     "kind": "phone",
                     "source": source,
                     "message": message,
-                    "spoken_text": DEFAULT_PHONE_VOICE_REMINDER if self.voice_enabled else "",
+                    "spoken_text": DEFAULT_PHONE_VOICE_REMINDER if voice_on else "",
                     "voice_triggered": will_speak,
-                    "count": self.phone_alert_count,
+                    "count": count_val,
                     "ts": wall_ts,
                 }
             )
             await self.session.timeline("alert", timeline_text)
-            await self.session.emit({"type": "companion.state", **self.state_payload()})
-
-        if will_speak:
-            try:
-                await self.voice.speak_text(DEFAULT_PHONE_VOICE_REMINDER, reason="companion_phone")
-            except Exception:  # noqa: BLE001 — TTS异常不中断视觉守护
-                log.exception("手机提醒语音播报失败")
+            await self.session.emit({"type": "companion.state", **payload})
 
     def maybe_schedule_check(
         self,
@@ -715,30 +794,37 @@ class CompanionMonitor:
     ) -> asyncio.Task | None:
         """在主循环按低频周期调度单实例后台检测任务，绝不重叠、绝不阻塞 15fps 抓拍循环。"""
         ts = perf_counter() if now is None else float(now)
-        if not self.enabled or self.status == "no_camera":
-            return None
-        if frame is None or getattr(frame, "size", 0) == 0:
-            return None
-        if self._check_task is not None and not self._check_task.done():
-            return None
-        if self._last_check_at is not None and (ts - self._last_check_at) < self.check_interval_s:
-            return None
+        with self._state_lock:
+            if not self.enabled or self.status == "no_camera":
+                return None
+            if frame is None or getattr(frame, "size", 0) == 0:
+                return None
+            if self._check_task is not None and not self._check_task.done():
+                return None
+            if self._last_check_at is not None and (ts - self._last_check_at) < self.check_interval_s:
+                return None
 
-        self._last_check_at = ts
+            self._last_check_at = ts
+            gen = self._generation
         frame_copy = frame.copy()
-        self._check_task = asyncio.create_task(self._run_scheduled_check(frame_copy))
+        self._check_task = asyncio.create_task(self._run_scheduled_check(frame_copy, gen))
         return self._check_task
 
-    async def _run_scheduled_check(self, frame: np.ndarray):
+    async def _run_scheduled_check(self, frame: np.ndarray, generation: int | None = None):
         try:
-            await self.evaluate_phone_frame(frame)
+            await self.evaluate_phone_frame(frame, generation=generation)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
             log.exception("后台手机检测任务异常")
 
     async def close(self):
+        with self._state_lock:
+            self._generation += 1
         task, self._check_task = self._check_task, None
         if task is not None and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if self._local_http is not None:
+            await self._local_http.aclose()
+            self._local_http = None

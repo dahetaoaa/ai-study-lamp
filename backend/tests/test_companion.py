@@ -297,6 +297,7 @@ async def test_local_vlm_never_calls_cloud_and_respects_hwr_busy():
         voice=voice,
         is_hwr_busy=lambda: busy["on"],
     )
+    mon._local_http = clients.http
     frame1 = _make_desk_frame(seed=1)
     frame2 = _make_desk_frame(seed=2)
 

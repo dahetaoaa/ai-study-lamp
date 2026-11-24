@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import time
@@ -15,7 +16,7 @@ from sympy import Eq, FiniteSet, S, Symbol, nsimplify, simplify, solveset, sqrt
 from sympy.parsing.sympy_parser import (
     convert_xor,
     implicit_multiplication_application,
-    parse_expr,
+    stringify_expr,
     standard_transformations,
 )
 
@@ -89,6 +90,15 @@ _NON_ROOT_QUESTION_HINTS = (
     "顶点坐标",
     "对称轴",
     "开口方向",
+    "配方",
+    "较大根",
+    "较小根",
+    "正根",
+    "负根",
+    "正实数根",
+    "负实数根",
+    "另一个根",
+    "整数根",
 )
 
 _NO_REAL_ROOT_PATTERNS = re.compile(r"^(?:无实数根|无实根|无解|没有实数根|∅|empty|none)$", re.IGNORECASE)
@@ -244,16 +254,63 @@ def safe_parse_math_expr(raw: str) -> sympy.Expr | None:
         if tok not in _ALLOWED_IDENTIFIERS:
             return None
     try:
-        expr = parse_expr(
-            cleaned,
-            local_dict=_LOCAL_SYMBOLS,
-            global_dict=_SAFE_GLOBALS,
-            transformations=_TRANSFORMS,
-            evaluate=True,
-        )
-        if not isinstance(expr, sympy.Basic):
+        # Token transformations supply implicit multiplication, but never execute their
+        # Python output. Interpret only this bounded arithmetic AST ourselves.
+        tree = ast.parse(stringify_expr(cleaned, _LOCAL_SYMBOLS, _SAFE_GLOBALS, _TRANSFORMS), mode="eval")
+        if len(list(ast.walk(tree))) > 160:
             return None
-        return nsimplify(expr, rational=True)
+
+        def build(node, depth=0):
+            if depth > 16:
+                raise ValueError("expression too deep")
+            if isinstance(node, ast.Name) and node.id in _LOCAL_SYMBOLS:
+                value = _LOCAL_SYMBOLS[node.id]
+                if not isinstance(value, sympy.Expr):
+                    raise ValueError("bare function")
+                return value
+            if isinstance(node, ast.Constant) and type(node.value) in (int, float, str):
+                text = str(node.value)
+                if len(text) > 16 or not re.fullmatch(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+", text):
+                    raise ValueError("invalid number")
+                return sympy.Rational(text)
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                value = build(node.operand, depth + 1)
+                return -value if isinstance(node.op, ast.USub) else value
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords and len(node.args) == 1:
+                value = build(node.args[0], depth + 1)
+                if node.func.id in ("Integer", "Float") and value.is_Rational:
+                    return value
+                if node.func.id == "sqrt":
+                    return sqrt(value)
+                if node.func.id == "Abs":
+                    return sympy.Abs(value)
+                raise ValueError("invalid function")
+            if not isinstance(node, ast.BinOp):
+                raise ValueError("unsupported syntax")
+            left, right = build(node.left, depth + 1), build(node.right, depth + 1)
+            if isinstance(node.op, ast.Add):
+                value = left + right
+            elif isinstance(node.op, ast.Sub):
+                value = left - right
+            elif isinstance(node.op, ast.Mult):
+                value = left * right
+            elif isinstance(node.op, ast.Div):
+                value = left / right
+            elif isinstance(node.op, ast.Pow):
+                if not right.is_Rational or abs(right) > 12 or right.q > 12:
+                    raise ValueError("exponent outside algebra budget")
+                value = left ** right
+            else:
+                raise ValueError("invalid operator")
+            if any(abs(p.exp) > 12 for p in value.atoms(sympy.Pow)) or sympy.count_ops(value) > 80:
+                raise ValueError("expression outside algebra budget")
+            if value.has(sympy.zoo, sympy.oo, -sympy.oo, sympy.nan):
+                raise ValueError("non-finite expression")
+            if any(abs(n.p).bit_length() > 64 or int(n.q).bit_length() > 64 for n in value.atoms(sympy.Rational)):
+                raise ValueError("number outside algebra budget")
+            return value
+
+        return build(tree.body)
     except Exception:  # noqa: BLE001
         return None
 
@@ -267,6 +324,9 @@ def extract_equation_from_text(stem: str, sympy_equation: str | None = None) -> 
 
     text = str(stem or "").strip()
     if not text or any(hint in text for hint in _NON_ROOT_QUESTION_HINTS):
+        return None
+    # 题干含多个等号（如“若 x=2 是方程 x²-kx+2=0 的根”）通常不是直接求单方程实数根集，避免误截断首个等式
+    if text.count("=") != 1:
         return None
 
     # 1) 优先提取 $...$ 内的方程
@@ -283,7 +343,7 @@ def extract_equation_from_text(stem: str, sympy_equation: str | None = None) -> 
     )
     if not m:
         return None
-    cand = m.group(1).strip(" ，,。.;；:：?？()（）")
+    cand = m.group(1).strip(" ，,。.;；:：?？")
     # 剥离前导题号（如 "1. x^2 = 3x"）
     cand = re.sub(r"^\d{1,3}\s*[.、]\s*", "", cand).strip()
     if cand.count("=") == 1 and re.search(r"[xytmkab]", cand, re.IGNORECASE):
@@ -300,7 +360,24 @@ def solve_sympy_real_roots(equation_text: str) -> set[sympy.Expr] | None:
     rhs = safe_parse_math_expr(rhs_raw)
     if lhs is None or rhs is None:
         return None
-    diff = simplify(lhs - rhs)
+    # Only small rational algebraic equations enter the symbolic solver. More
+    # general equations go to the independent verifier instead of unbounded solveset.
+    def degree_budget(expr):
+        if not expr.free_symbols:
+            return 0
+        if expr.is_Symbol:
+            return 1
+        if expr.is_Add:
+            return max(degree_budget(a) for a in expr.args)
+        if expr.is_Mul:
+            return sum(degree_budget(a) for a in expr.args)
+        if expr.is_Pow and expr.exp.is_Integer:
+            return abs(int(expr.exp)) * degree_budget(expr.base)
+        return 100
+
+    if degree_budget(lhs) > 4 or degree_budget(rhs) > 4:
+        return None
+    diff = lhs - rhs
     symbols = sorted(diff.free_symbols, key=lambda s: s.name)
     if len(symbols) != 1:
         return None
@@ -343,13 +420,15 @@ def parse_answer_roots(answer_text: str | list[str] | None) -> set[sympy.Expr] |
         raw = ", ".join(str(x) for x in answer_text if str(x).strip())
     else:
         raw = str(answer_text)
-    s = raw.strip()
+    if len(raw) > 1000 or raw.replace("\\pm", "±").replace("+-", "±").replace("-+", "±").count("±") > 2:
+        return None
+    s = raw.replace("$", "").strip()
     if not s:
         return None
     # 去掉前导选项字母（如 "C. x₁=2, x₂=4"）
     s_no_opt = re.sub(r"^\s*[A-Ha-h]\s*[.、．:：)）]\s*", "", s).strip()
     norm_check = unicodedata.normalize("NFKC", s_no_opt).strip(" 。.！!")
-    if _NO_REAL_ROOT_PATTERNS.match(norm_check):
+    if _NO_REAL_ROOT_PATTERNS.match(norm_check) or norm_check == "∅(无实数根)":
         return set()
 
     # 若整体由花括号包裹且并非 LaTeX \frac{}{}，剥去最外层集合花括号
@@ -357,24 +436,34 @@ def parse_answer_roots(answer_text: str | list[str] | None) -> set[sympy.Expr] |
         s_no_opt = s_no_opt[1:-1].strip()
 
     s_pre = s_no_opt.translate(_SUBSCRIPTS)
+    s_pre = re.sub(r"([A-Za-z])_\{(\d+)\}", r"\1_\2", s_pre)
+    s_pre = re.sub(r"\\(?:quad|qquad|,|;|!)\s*", " ", s_pre)
     s_pre = re.sub(r"\\text\s*\{\s*(?:或|和|及|and|or)\s*\}", ",", s_pre, flags=re.IGNORECASE)
     # 将多根分隔符统一为逗号，同时支持 "x_1=2 x_2=4" 这种空格分隔写法
     s_pre = re.sub(r"(?:，|;|；|\bor\b|\band\b|或|和|以及)", ",", s_pre, flags=re.IGNORECASE)
     s_pre = re.sub(r"(?<=[0-9)\}])\s+(?=[a-zA-Z](?:_\d+)?\s*=)", ",", s_pre)
 
     raw_parts = [p.strip() for p in s_pre.split(",") if p.strip()]
-    if not raw_parts:
+    if not raw_parts or len(raw_parts) > 16:
         return None
 
     roots: set[sympy.Expr] = set()
+    seen_vars: set[str] = set()
     for part in raw_parts:
-        # 剥去 "x_1 =", "x1 =", "x =" 等变量前缀
-        cleaned_part = re.sub(r"^\s*[a-zA-Z]\s*(?:_?\s*\d+)?\s*=\s*", "", part).strip()
+        # 剥去 "x_1 =", "x1 =", "x =" 等同一未知数的前缀；若出现多个不同变量名（如 "a=2, b=3"），不能当作单变量根集去有序化
+        m_var = re.match(r"^\s*([a-zA-Z])\s*(?:_?\s*\d+)?\s*=\s*(.+)$", part)
+        if m_var:
+            seen_vars.add(m_var.group(1).lower())
+            if len(seen_vars) > 1:
+                return None
+            cleaned_part = m_var.group(2).strip()
+        else:
+            cleaned_part = part.strip()
         if not cleaned_part or "=" in cleaned_part:
             return None
         for branch in _expand_plus_minus(cleaned_part):
             val = safe_parse_math_expr(branch)
-            if val is None or val.free_symbols:
+            if val is None or val.free_symbols or val.is_real is not True or val.is_finite is not True:
                 return None
             roots.add(val)
     return roots
@@ -392,9 +481,6 @@ def root_sets_equal(roots_a: set[sympy.Expr], roots_b: set[sympy.Expr]) -> bool:
         for idx, b in enumerate(unmatched):
             try:
                 if simplify(a - b) == 0:
-                    matched_idx = idx
-                    break
-                if abs(complex(a.evalf()) - complex(b.evalf())) < 1e-9:
                     matched_idx = idx
                     break
             except Exception:  # noqa: BLE001
@@ -425,12 +511,18 @@ def verify_candidate_with_sympy(candidate: dict[str, Any]) -> tuple[bool | None,
     - 返回 (False, detail) -> 方程可由 SymPy 求解，但候选答案漏根/错根/选项冲突，必须拦截重试；
     - 返回 (None, detail)  -> 非单变量求根题，交由独立双模型盲解校验。
     """
-    eq_text = extract_equation_from_text(
-        str(candidate.get("stem") or ""),
-        candidate.get("sympy_equation"),
-    )
+    # The solver must verify the equation the student sees, not an unrelated
+    # auxiliary equation supplied by the generator.
+    stem = str(candidate.get("stem") or "")
+    eq_text = extract_equation_from_text(stem)
     if not eq_text:
         return None, "未提取到单变量代数方程"
+    declared = candidate.get("sympy_equation")
+    if declared:
+        declared_roots = solve_sympy_real_roots(str(declared))
+        visible_roots = solve_sympy_real_roots(eq_text)
+        if declared_roots is not None and visible_roots is not None and not root_sets_equal(declared_roots, visible_roots):
+            return False, "sympy_equation 与学生题干方程不一致"
 
     sympy_roots = solve_sympy_real_roots(eq_text)
     if sympy_roots is None:
@@ -453,8 +545,8 @@ def verify_candidate_with_sympy(candidate: dict[str, Any]) -> tuple[bool | None,
             parsed_opt_roots.append((opt_letter, parse_answer_roots(opt)))
 
         target_roots = parsed_opt_roots[idx][1]
-        if target_roots is None:
-            # 选项文本并非直接列出方程根（如文字描述“有两个不相等的正实数根”），需叠加双模型校验
+        if target_roots is None or any(roots is None for _, roots in parsed_opt_roots):
+            # Every distractor must be understood before claiming a unique match.
             return None, "选择题选项非纯数值解集，转交双模型核验"
 
         if not root_sets_equal(sympy_roots, target_roots):
@@ -475,8 +567,6 @@ def verify_candidate_with_sympy(candidate: dict[str, Any]) -> tuple[bool | None,
 
     cand_roots = parse_answer_roots(candidate.get("answer"))
     if cand_roots is None:
-        cand_roots = parse_answer_roots(candidate.get("answer_display"))
-    if cand_roots is None:
         return (
             False,
             f"SymPy 求得 `{eq_text}` 解集为 {format_root_set(sympy_roots)}，"
@@ -492,7 +582,9 @@ def verify_candidate_with_sympy(candidate: dict[str, Any]) -> tuple[bool | None,
     disp = str(candidate.get("answer_display") or "").strip()
     if disp and disp != str(candidate.get("answer") or "").strip():
         disp_roots = parse_answer_roots(disp)
-        if disp_roots is not None and not root_sets_equal(sympy_roots, disp_roots):
+        if disp_roots is None:
+            return False, "answer_display 无法验证为方程实数解集"
+        if not root_sets_equal(sympy_roots, disp_roots):
             return (
                 False,
                 f"answer_display `{disp}` 解集 {format_root_set(disp_roots)} 与 SymPy 真解集 {format_root_set(sympy_roots)} 不一致",
@@ -572,7 +664,6 @@ def check_variant_answer(variant: dict[str, Any], user_answer: str) -> dict[str,
         raw,
         qtype=qtype,
         subject=subject,
-        answer_display=str(variant.get("answer_display") or ""),
     )
     return {
         "status": "right" if is_right else "wrong",
@@ -649,12 +740,16 @@ def _sanitize_candidate(raw: dict[str, Any], source: dict[str, Any], subject: st
     opts_raw = raw.get("options")
     options = [str(o).strip() for o in opts_raw if str(o).strip()] if isinstance(opts_raw, list) else []
     if qtype == "choice":
-        if len(options) < 3:
-            raise VariantVerificationError("选择题变式必须提供至少 3 个有效选项")
+        if not 3 <= len(options) <= 8:
+            raise VariantVerificationError("选择题变式必须提供 3 到 8 个有效选项")
         normalized_opts = []
         for idx, opt in enumerate(options):
-            if not extract_choice_letter(opt):
-                opt = f"{chr(ord('A') + idx)}. {opt}"
+            label = extract_choice_letter(opt)
+            expected_label = chr(ord('A') + idx)
+            if label and label != expected_label:
+                raise VariantVerificationError("选择题选项标签必须依次为 A、B、C…")
+            if not label:
+                opt = f"{expected_label}. {opt}"
             normalized_opts.append(opt)
         options = normalized_opts
     else:
@@ -670,10 +765,14 @@ def _sanitize_candidate(raw: dict[str, Any], source: dict[str, Any], subject: st
         answer = letter
 
     answer_display = str(raw.get("answer_display") or "").strip() or answer
-    if qtype == "choice" and len(answer_display) == 1:
+    if qtype == "choice":
         opt_idx = ord(answer) - ord("A")
-        if 0 <= opt_idx < len(options):
-            answer_display = options[opt_idx]
+        if not 0 <= opt_idx < len(options):
+            raise VariantVerificationError("选择题答案超出选项范围")
+        display_letter = extract_choice_letter(answer_display)
+        if display_letter and display_letter != answer:
+            raise VariantVerificationError("answer_display 与答案选项不一致")
+        answer_display = options[opt_idx]
 
     steps_raw = raw.get("solution_steps")
     if isinstance(steps_raw, list):
@@ -725,30 +824,37 @@ async def verify_with_dual_llm(
         {"role": "system", "content": DUAL_SOLVE_SYSTEM},
         {"role": "user", "content": json.dumps(blind_payload, ensure_ascii=False)},
     ]
-    solved = await _collect_llm_json(
-        clients,
-        messages,
-        max_tokens=500,
-        temperature=0.0,
-        response_format=DUAL_SOLVE_RESPONSE_FORMAT,
-        stage="variant_dual_solve",
-    )
+    try:
+        solved = await _collect_llm_json(
+            clients,
+            messages,
+            max_tokens=500,
+            temperature=0.0,
+            response_format=DUAL_SOLVE_RESPONSE_FORMAT,
+            stage="variant_dual_solve",
+        )
+    except ValueError:
+        return False, "独立审题模型未返回有效 JSON 答案"
     independent_ans = str(solved.get("answer") or "").strip()
     if not independent_ans or independent_ans.upper() == "INVALID":
         return False, "独立审题模型判定该题存在歧义或无唯一解"
 
+    if candidate["qtype"] == "choice" and not re.fullmatch(r"[A-Ha-h]", independent_ans):
+        return False, "独立审题模型未给出唯一选项"
     agreed = answers_equivalent(
         candidate["answer"],
         independent_ans,
         qtype=candidate["qtype"],
         subject=subject,
-        answer_display=candidate.get("answer_display") or "",
     )
     if not agreed:
         return (
             False,
             f"独立双检模型求得答案为 `{independent_ans}`，与命题候选答案 `{candidate['answer']}` 不一致",
         )
+    display = str(candidate.get("answer_display") or candidate["answer"])
+    if not answers_equivalent(candidate["answer"], display, qtype=candidate["qtype"], subject=subject):
+        return False, "标准答案与展示答案不一致"
     return True, f"独立双检模型盲解一致：{independent_ans}"
 
 

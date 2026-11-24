@@ -79,6 +79,20 @@ def test_sympy_equation_parsing_and_root_set_verification():
     assert safe_parse_math_expr("__import__('os').system('id')") is None
     assert solve_sympy_real_roots("eval('1') = 1") is None
 
+    # 5. 多变量赋值不混淆、含给定根的多等号题干不误拦截
+    assert not answers_equivalent("a = 2, b = 3", "a = 3, b = 2", qtype="fill", subject="math")
+    param_ok, _ = verify_candidate_with_sympy(
+        {
+            "stem": "若 $x=2$ 是方程 $x^2 - kx + 2 = 0$ 的一个根，求 $k$ 的值",
+            "qtype": "fill",
+            "options": [],
+            "answer": "3",
+            "answer_display": "k = 3",
+            "sympy_equation": None,
+        }
+    )
+    assert param_ok is None
+
 
 @pytest.mark.asyncio
 async def test_sympy_catches_wrong_llm_candidate_and_retries_until_valid():
@@ -305,13 +319,15 @@ def test_dynamic_question_bank_registration_and_printer_modes(tmp_path):
     assert fallback_res["mode"] == "browser_receipt"
     assert "AI学伴 · 变式练习" in fallback_res["receipt_text"]
 
-    # 配置真实存在的热敏设备文件 -> ESC/POS 字节流非阻塞写入
+    # Regular files are never printer devices: a bad setting must not truncate data.
     dev_file = tmp_path / "mock_lp0.bin"
-    dev_file.write_bytes(b"")
+    dev_file.write_bytes(b"preserve me")
     thermal_res = print_variant_receipt(variant, device_path=dev_file)
-    assert thermal_res["printed"] is True
-    assert thermal_res["mode"] == "thermal"
-    raw_bytes = dev_file.read_bytes()
+    assert thermal_res["printed"] is False
+    assert thermal_res["mode"] == "browser_receipt"
+    assert dev_file.read_bytes() == b"preserve me"
+    from app.grading.printer import build_escpos_bytes
+    raw_bytes = build_escpos_bytes(receipt_txt)
     assert raw_bytes.startswith(b"\x1b@\x1c&")
     assert raw_bytes.endswith(b"\x1dV\x01")
     decoded = raw_bytes[7:-4].decode("gb18030")
@@ -418,6 +434,7 @@ async def test_lamp_recapture_regrading_updates_variant_mastery_and_mistake_stag
     # 验证发出 variant.updated 与掌握度上升时间线事件
     var_updates = [e for e in session.emitted if e.get("type") == "variant.updated"]
     assert var_updates and var_updates[-1]["status"] == "right"
+    assert var_updates[-1]["mastery_after"] > var_updates[-1]["mastery_before"]
     tl_texts = [e["text"] for e in session.emitted if e.get("type") == "timeline.event"]
     assert any("变式题判定正确 · 因式分解法 掌握度上升" in t for t in tl_texts)
 
@@ -431,11 +448,13 @@ async def test_lamp_recapture_regrading_updates_variant_mastery_and_mistake_stag
     assert sec_2123["mastery"] == mastery_after_right
     assert sec_2123["session_practice"]["variant_right"] >= 1
 
-    # 验证关联错题本遗忘曲线阶段自动推进 0 -> 1
+    # 验证关联错题本遗忘曲线阶段自动推进 0 -> 1，且重复提交同道已答对变式题不会重复推进阶段
     updated_mk = mistakes.get_mistake(mk_rec["mistake_id"])
     assert updated_mk is not None
     assert updated_mk["stage"] == 1
     assert updated_mk["review_count"] == 1
+    await engine.apply_variant_outcome("var_lamp_01", "right", student_answer="x₁=5, x₂=3")
+    assert mistakes.get_mistake(mk_rec["mistake_id"])["stage"] == 1
 
 
 def test_variant_http_endpoints_and_ws_sync(tmp_path):

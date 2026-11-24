@@ -2,7 +2,7 @@
 // 底部输入框与语音状态条。流式文本（讲解、对话气泡）走增量更新，不整栏重绘。
 
 import { S, thread, viewStatus, captureStats, capturesInOrder, variantsForQuestion, applyServerEvent } from './store.js';
-import { $, $$, esc, rich, tex, plain, subjectName, RM } from './util.js';
+import { $, $$, esc, rich, tex, plain, subjectName, extractChoiceLetter, RM } from './util.js';
 
 const IC = {
   ok: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ln" d="M6.4 10.3l2.4 2.4 4.8-5.2" style="stroke-width:1.8"/></svg>',
@@ -163,10 +163,10 @@ export function createPanel(app) {
   const genBusy = new Set();
   const checkBusy = new Set();
   const draftAnswers = new Map();
+  let receiptEpoch = 0;
 
   function optLetterOf(opt, idx) {
-    const m = /^\s*([A-Ha-h])(?:[\s.、．:：)）]|$)/.exec(String(opt || ''));
-    return m ? m[1].toUpperCase() : String.fromCharCode(65 + idx);
+    return extractChoiceLetter(opt) || String.fromCharCode(65 + idx);
   }
 
   function verifiedBadgeText(v) {
@@ -303,6 +303,7 @@ export function createPanel(app) {
   }
 
   function closeReceiptModal() {
+    receiptEpoch++;
     const modal = $('#receiptModal');
     if (modal) modal.hidden = true;
   }
@@ -310,6 +311,7 @@ export function createPanel(app) {
   async function generateVariant(uid) {
     const q = S.d.questions[uid];
     if (!q || genBusy.has(uid)) return null;
+    const sessionStart = S.d.study_started_at;
     genBusy.add(uid);
     render();
     try {
@@ -352,6 +354,7 @@ export function createPanel(app) {
         app.toast?.(data.detail || '变式题生成失败，请重试', 'alert');
         return null;
       }
+      if (S.d.study_started_at !== sessionStart) return null;
       if (data.variant) applyServerEvent(S.d, { type: 'variant.created', variant: data.variant });
       return data.variant || null;
     } catch {
@@ -364,10 +367,12 @@ export function createPanel(app) {
   }
 
   async function printVariant(vid) {
+    const epoch = receiptEpoch;
+    const sessionStart = S.d.study_started_at;
     const v = S.d.variants?.[vid];
     if (!v) return null;
     if (S.mock || typeof fetch !== 'function') {
-      const updated = { ...v, printed: true, print_mode: 'browser_receipt' };
+      const updated = { ...v, print_mode: 'browser_receipt' };
       applyServerEvent(S.d, { type: 'variant.updated', variant: updated });
       openReceiptModal(updated, '');
       render();
@@ -380,7 +385,9 @@ export function createPanel(app) {
         app.toast?.(data.detail || '小票生成失败', 'alert');
         return null;
       }
+      if (S.d.study_started_at !== sessionStart || !S.d.variants?.[vid]) return null;
       if (data.variant) applyServerEvent(S.d, { type: 'variant.updated', variant: data.variant });
+      if (epoch !== receiptEpoch) return data;
       if (data.mode === 'thermal' && data.printed) {
         app.toast?.('已通过热敏打印机输出变式小票', 'ok');
       } else {
@@ -389,6 +396,7 @@ export function createPanel(app) {
       render();
       return data;
     } catch {
+      if (epoch !== receiptEpoch || !S.d.variants?.[vid]) return null;
       openReceiptModal(v, '');
       return { mode: 'browser_receipt', printed: false };
     }
@@ -402,12 +410,24 @@ export function createPanel(app) {
       app.toast?.('请先选择或输入你的答案', 'alert');
       return null;
     }
+    const sessionStart = S.d.study_started_at;
     draftAnswers.set(vid, ans);
     checkBusy.add(vid);
     render();
     try {
       if (S.mock || typeof fetch !== 'function') {
-        const ok = ans.toUpperCase() === String(v.answer || '').trim().toUpperCase();
+        const normMathRoots = (s) => String(s || '')
+          .replace(/[₁₂₃₄]/g, (c) => ({ '₁': '_1', '₂': '_2', '₃': '_3', '₄': '_4' }[c] || c))
+          .split(/[,，;；]|或|和|\bor\b|\band\b/i)
+          .map((p) => p.replace(/^\s*[a-zA-Z]\s*(?:_?\s*\d+)?\s*=\s*/, '').replace(/\s+/g, '').toUpperCase())
+          .filter(Boolean)
+          .sort()
+          .join(',');
+        const ok = v.qtype === 'choice'
+          ? (extractChoiceLetter(ans) || ans.toUpperCase()) === (extractChoiceLetter(v.answer) || String(v.answer || '').trim().toUpperCase())
+          : v.subject === 'math'
+            ? (normMathRoots(ans) !== '' && normMathRoots(ans) === normMathRoots(v.answer))
+            : ans.toUpperCase() === String(v.answer || '').trim().toUpperCase();
         const updated = {
           ...v,
           status: ok ? 'right' : 'wrong',
@@ -428,6 +448,7 @@ export function createPanel(app) {
         app.toast?.(data.detail || '答案核对失败', 'alert');
         return null;
       }
+      if (S.d.study_started_at !== sessionStart || !S.d.variants?.[vid]) return null;
       if (data.variant) applyServerEvent(S.d, { type: 'variant.updated', variant: data.variant });
       if (data.correct) app.toast?.(`变式题回答正确 · ${v.tag || '当前考点'} 掌握度上升`, 'ok');
       return data;
@@ -627,7 +648,8 @@ export function createPanel(app) {
     const checkBtn = e.target.closest?.('[data-var-check]');
     if (checkBtn) {
       const vid = checkBtn.dataset.varCheck;
-      const inp = body.querySelector?.(`[data-var-input="${vid}"]`);
+      const escVid = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(vid) : vid;
+      const inp = body.querySelector?.(`[data-var-input="${escVid}"]`);
       checkVariant(vid, inp && typeof inp.value === 'string' && inp.value ? inp.value : draftAnswers.get(vid));
       return;
     }
@@ -648,10 +670,11 @@ export function createPanel(app) {
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && receiptModal && !receiptModal.hidden) {
-        e.stopPropagation();
+        e.preventDefault();
+        e.stopImmediatePropagation();
         closeReceiptModal();
       }
-    });
+    }, { capture: true });
   }
 
   // 麦克风：免提模式点按开关；按住说模式按下/松开

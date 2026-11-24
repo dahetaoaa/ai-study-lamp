@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 
 import cv2
 import httpx
@@ -74,9 +75,9 @@ class VariantGenerateRequest(BaseModel):
     mistake_id: str | None = Field(default=None, max_length=120)
     tag: str | None = Field(default=None, max_length=200)
     stem: str | None = Field(default=None, max_length=4000)
-    subject: str | None = Field(default=None, max_length=32)
-    qtype: str | None = Field(default=None, max_length=32)
-    options: list[str] | None = None
+    subject: Literal["math", "en"] | None = None
+    qtype: Literal["choice", "fill", "math", "text"] | None = None
+    options: list[Annotated[str, Field(max_length=2000)]] | None = Field(default=None, max_length=8)
     error_note: str | None = Field(default=None, max_length=500)
     error_step_desc: str | None = Field(default=None, max_length=500)
     auto_print: bool = False
@@ -253,9 +254,12 @@ def create_app(settings=None):
     @app.get("/api/knowledge/overview")
     async def knowledge_overview():
         app.state.session.data["companion"] = app.state.engine.companion.state_payload()
-        app.state.session.data["mistakes_review"] = await asyncio.to_thread(
-            app.state.mistakes.summary_payload
-        )
+        mr_stats = await asyncio.to_thread(app.state.mistakes.stats)
+        cur_mr = app.state.session.data.get("mistakes_review")
+        if isinstance(cur_mr, dict):
+            cur_mr.update(mr_stats)
+        else:
+            app.state.session.data["mistakes_review"] = {"items": [], **mr_stats}
         return get_overview_payload(app.state.session.data)
 
     @app.get("/api/knowledge/graph/{subject}")
@@ -304,13 +308,11 @@ def create_app(settings=None):
             raise HTTPException(400, "filter 参数仅支持 due | all | mastered")
         if subj not in ("all", "math", "en"):
             raise HTTPException(400, "subject 参数仅支持 all | math | en")
-        items = await asyncio.to_thread(
-            app.state.mistakes.list_mistakes,
+        items, stats, overall = await asyncio.to_thread(
+            app.state.mistakes.list_payload,
             filter_mode=flt,
             subject=subj,
         )
-        stats = await asyncio.to_thread(app.state.mistakes.stats, subject=subj)
-        overall = await asyncio.to_thread(app.state.mistakes.summary_payload)
         app.state.session.data["mistakes_review"] = overall
         return {
             "items": items,
@@ -379,8 +381,10 @@ def create_app(settings=None):
         items = list(variants_map.values())
         if question_uid:
             items = [v for v in items if v.get("source_question_uid") == question_uid]
-        if subject and subject.strip().lower() in ("math", "en"):
+        if subject is not None:
             subj = subject.strip().lower()
+            if subj not in ("math", "en"):
+                raise HTTPException(400, "subject 参数仅支持 math | en")
             items = [v for v in items if v.get("subject") == subj]
         return {"items": items, "variants": items, "count": len(items)}
 
@@ -457,7 +461,8 @@ def create_app(settings=None):
         except (httpx.HTTPError, TimeoutError) as exc:
             raise HTTPException(502, "变式题模型服务暂不可用，请稍后重试") from exc
 
-        app.state.engine.question_bank.register_dynamic(variant)
+        if app.state.session.data is not session_data:
+            raise HTTPException(409, "会话已重置，请重新生成变式题")
 
         print_result = None
         if body.auto_print:
@@ -469,6 +474,9 @@ def create_app(settings=None):
             variant["printed"] = bool(print_result["printed"])
             variant["print_mode"] = print_result["mode"]
 
+        if app.state.session.data is not session_data:
+            raise HTTPException(409, "会话已重置，请重新生成变式题")
+        app.state.engine.question_bank.register_dynamic(variant)
         await app.state.session.emit({"type": "variant.created", **variant, "variant": variant})
         await app.state.session.timeline("grade", f"已生成同考点变式题 · {variant['tag']}（{variant['verified_by']} 验算通过）")
         return {
@@ -489,9 +497,12 @@ def create_app(settings=None):
             variant,
             settings.thermal_printer_device,
         )
+        current = (app.state.session.data.get("variants") or {}).get(variant_id)
+        if current is None:
+            raise HTTPException(409, "会话已重置，变式题已过期")
         updated = {
-            **variant,
-            "printed": True,
+            **current,
+            "printed": bool(current.get("printed") or print_result["printed"]),
             "print_mode": print_result["mode"],
         }
         await app.state.session.emit({"type": "variant.updated", **updated, "variant": updated})
@@ -748,10 +759,7 @@ def create_app(settings=None):
         elif typ == "session.grade_current":
             await engine.grade_current()
         elif typ == "session.reset":
-            all_tasks = tuple(engine.tasks.values()) + tuple(engine.note_tasks.values())
-            for task in all_tasks:
-                task.cancel()
-            await asyncio.gather(*all_tasks, return_exceptions=True)
+            await engine.close()
             await voice.interrupt("reset")
             await app.state.vocab.close()
             seq = session.data["turn_seq"]
@@ -767,6 +775,7 @@ def create_app(settings=None):
             engine.companion.reset()
             session.data["companion"] = engine.companion.state_payload()
             await engine.reset_detector()
+            await engine.start()
             session.data["recording"] = app.state.recorder.status()
             await session.emit(session.snapshot())
         elif typ == "question.select":

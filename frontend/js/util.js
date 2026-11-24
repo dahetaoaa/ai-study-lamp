@@ -28,6 +28,17 @@ export const rel = (u) => (typeof u === 'string' && u.startsWith('/') && !u.star
 export const SUBJECT = { math: '数学', en: '英语' };
 export const subjectName = (s) => SUBJECT[s] || '试卷';
 
+export function extractChoiceLetter(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^[A-Ha-h]$/.test(s)) return s.toUpperCase();
+  const lead = s.match(/^\s*[\(（\[]?\s*([A-Ha-h])\s*(?:[\)）\]\.、．:：\s-]|$)/);
+  if (lead) return lead[1].toUpperCase();
+  const cn = s.match(/(?:选|答案(?:为|是)?)\s*([A-Ha-h])(?![A-Za-z])/i);
+  if (cn) return cn[1].toUpperCase();
+  return '';
+}
+
 /* ---------- 数学文本 ---------- */
 
 function texFallback(t) {

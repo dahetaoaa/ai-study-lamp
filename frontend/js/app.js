@@ -120,7 +120,11 @@ const app = {
   renderMistakes() {
     mistakesView.setActive(true);
   },
+  onMistakesChanged() {
+    home.onSessionUpdated('mistakes.updated');
+  },
   onRouteChange(route, wbTab) {
+    panel.closeReceiptModal();
     const wantTarget = route === 'notes' ? 'notes' : 'homework';
     const wantVoice = route === 'vocab' ? 'vocab' : 'chat';
     const modePatch = {};
@@ -246,8 +250,8 @@ function setConn(state) {
     captureControls.refresh();
     if (home.state.route === 'notes') {
       transport.send({ type: 'session.set_mode', capture_target: 'notes', voice_target: 'chat' });
-    } else if (home.state.route === 'vocab') {
-      transport.send({ type: 'session.set_mode', capture_target: 'homework', voice_target: 'vocab' });
+    } else {
+      transport.send({ type: 'session.set_mode', capture_target: 'homework', voice_target: home.state.route === 'vocab' ? 'vocab' : 'chat' });
     }
   }
   panel.head();
@@ -262,6 +266,10 @@ function handleEvent(ev) {
     case 'session.snapshot': {
       const prevSel = S.d.selected_question_uid;
       const first = !S.gotSnapshot;
+      if (S.d.study_started_at !== ev.study_started_at) {
+        panel.closeReceiptModal();
+        mistakesView.exitDrill();
+      }
       S.d = ev;
       S.d.threads = S.d.threads || { all: [] };
       S.gotSnapshot = true;
@@ -564,7 +572,8 @@ const unlock = () => audio.unlock();
 document.addEventListener('pointerdown', unlock, { capture: true });
 document.addEventListener('keydown', (e) => {
   unlock();
-  if (e.key === 'Escape' && S.d.selected_question_uid && !e.target.closest?.('textarea,input')) app.select(null);
+  const receiptOpen = $('#receiptModal') && !$('#receiptModal').hidden;
+  if (e.key === 'Escape' && !receiptOpen && S.d.selected_question_uid && !e.target.closest?.('textarea,input')) app.select(null);
 }, { capture: true });
 
 /* ---------- 时钟 ---------- */

@@ -212,7 +212,14 @@ class VoiceController:
         """直接朗读一段文本（供单词背诵领读/反馈复用 TTS 下行链路与打断序号）。"""
         if not isinstance(text, str) or not text.strip():
             return
+        if reason == "companion_phone" and self.chat_lock.locked():
+            return False
         async with self.chat_lock:
+            if reason == "companion_phone" and (
+                self.is_playing or (self.task and not self.task.done())
+                or any(getattr(value, "speaking", False) for value in self.inputs)
+            ):
+                return False
             if self.is_playing or (self.task and not self.task.done()):
                 await self.interrupt("barge_in")
             else:
@@ -225,6 +232,7 @@ class VoiceController:
             sentences.put_nowait((text.strip(), perf_counter(), 1))
             sentences.put_nowait(None)
             self.task = asyncio.create_task(self.speak(sentences, seq, msg_id))
+            return True
 
     async def _chat(
         self,

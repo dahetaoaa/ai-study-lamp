@@ -342,3 +342,24 @@ def test_overview_graceful_fallback_without_mistakes_store():
     assert ov_with_mr["tasks"]["mistakes"]["active_count"] == 5
     assert ov_with_mr["tasks"]["mistakes"]["mastered_count"] == 2
     assert ov_with_mr["student"]["mistake_freshness_pct"] == 64
+
+
+def test_store_concurrent_writes_are_thread_safe(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = HomeworkMistakeStore(tmp_path / "concurrent_mistakes.json")
+
+    def _worker(idx: int):
+        store.record_wrong_question(
+            {"id": f"q_{idx}", "number": str(idx), "type": "fill", "stem": f"解方程 x + {idx} = {idx * 2}"},
+            subject="math",
+            student_answer="0",
+            model_answer=str(idx),
+        )
+        return store.summary_payload()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_worker, range(1, 25)))
+
+    assert len(results) == 24
+    assert len(store.list_mistakes()) == 24

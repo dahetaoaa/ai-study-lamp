@@ -349,7 +349,16 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
     node_records: dict[str, dict[str, Any]] = {}
     counted_variant_ids: set[str] = set()
 
-    for q in questions.values():
+    for q in reversed(list(questions.values())):
+        vid = str(q.get("variant_id") or q.get("bank_question_id") or "")
+        # A variant's latest canonical result wins over every historical capture.
+        # This also keeps an on-screen correction from retaining a stale paper verdict.
+        if vid in variants:
+            continue
+        if vid.startswith("var_"):
+            if vid in counted_variant_ids:
+                continue
+            counted_variant_ids.add(vid)
         cap = captures.get(q.get("capture_id"), {})
         q_sub = cap.get("subject") or q.get("subject")
         if q_sub != subject:

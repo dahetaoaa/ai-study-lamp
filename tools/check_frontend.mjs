@@ -2,18 +2,22 @@
 // Module loading and state regression checks only; not a browser/visual test.
 // GJS already exposes window as a read-only alias of the global object.
 globalThis.matchMedia = () => ({ matches: false });
+globalThis.fetch = undefined; // Unit tests must never hit a live backend.
+const report = globalThis.print || console.log;
 
 const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote, formatCompanionView, variantsForQuestion } = await import('../frontend/js/store.js');
 const { createPanel } = await import('../frontend/js/panel.js');
 const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar.js');
 const { createNotesView } = await import('../frontend/js/notes.js');
 const { createVocabView } = await import('../frontend/js/vocab.js');
-const { createMistakesView, extractChoiceLetter } = await import('../frontend/js/mistakes.js');
+const { createMistakesView, extractChoiceLetter, isChoiceMistake } = await import('../frontend/js/mistakes.js');
 const { renderCompanionDom } = await import('../frontend/js/home.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
+let checks = 0;
 function assert(condition, message) {
+  checks++;
   if (!condition) throw new Error(message);
 }
 S.d = emptyData();
@@ -65,7 +69,8 @@ function element(key) {
   });
   return elements.get(key);
 }
-globalThis.document = {querySelector: element, querySelectorAll: () => []};
+const docListeners = [];
+globalThis.document = {querySelector: element, querySelectorAll: () => [], addEventListener(type, fn) { docListeners.push({type, fn}); }};
 const panel = createPanel({micSupport: () => 'ok'});
 panel.render();
 assert(element('#pBody').innerHTML.includes('正在实时求解'), 'Panel renders live text while judging');
@@ -153,6 +158,7 @@ vocabView.setActive(false);
 // 04 错题复习状态同步、遗忘曲线无纸化快刷（选择题防剧透点选即判 + 主观题核对自评）回归测试
 S.d = emptyData();
 assert(extractChoiceLetter('B. x²-3=0') === 'B' && extractChoiceLetter('A') === 'A', 'Choice letter extraction handles full option text');
+assert(!isChoiceMistake({ qtype: 'fill', options: ['a', 'an', 'the'], model_answer: 'a book' }), 'Word-bank fill item without choice prefixes must not be misclassified as choice');
 applyServerEvent(S.d, {
   type: 'mistakes.updated',
   due_count: 2,
@@ -354,4 +360,50 @@ panel.render();
 const varRightHtml = element('#pBody').innerHTML;
 assert(varRightHtml.includes('已答对 · 掌握度上升') && varRightHtml.includes('41% → 73%'), 'variant.updated updates status pill and renders mastery gain');
 
-print('Frontend modules loaded; 61 state and rendering regression checks passed.');
+// Escape closes the receipt before the app-level deselection shortcut.
+panel.openReceiptModal(S.d.variants.var_test_01);
+let stopped = false;
+for (const { type, fn } of docListeners) {
+  if (type === 'keydown' && !stopped) fn({ key: 'Escape', preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+}
+assert(stopped && element('#receiptModal').hidden, 'Receipt Escape stops later capture handlers');
+
+S.mock = true;
+const checked = await panel.checkVariant('var_test_01', 'x₂=4, x₁=2');
+assert(checked.status === 'right', 'Mock math checker handles reordered labelled roots');
+S.mock = false;
+let finishPrint;
+globalThis.fetch = () => new Promise((resolve) => { finishPrint = resolve; });
+const pendingPrint = panel.printVariant('var_test_01');
+panel.closeReceiptModal(); // Route change while HTTP print is in flight.
+finishPrint({ ok: true, json: async () => ({ mode: 'browser_receipt', printed: false, variant: S.d.variants.var_test_01 }) });
+await pendingPrint;
+assert(element('#receiptModal').hidden, 'Delayed print never reopens receipt after route change');
+
+// A failed save must not advance the forgetting curve, and old drill responses
+// must not write into an exited or newly started drill.
+S.d = emptyData();
+const mistake = { mistake_id: 'mk_async', subject: 'math', qtype: 'choice', stem: 'Choose the answer', options: ['A. one', 'B. two'], model_answer: 'A', stage: 0, next_review_at: 0, is_due: false };
+S.d.mistakes_review = { items: [mistake], due_count: 1, active_count: 1, mastered_count: 0, freshness_pct: 25 };
+let noticeCount = 0;
+const asyncMistakes = createMistakesView({ toast() {}, onMistakesChanged() { noticeCount++; } });
+globalThis.fetch = undefined;
+await asyncMistakes.setActive(true);
+assert(asyncMistakes.startDrill(), 'Due timestamp takes precedence over a stale is_due flag');
+globalThis.fetch = async () => ({ ok: false, status: 500 });
+assert(await asyncMistakes.chooseOption('A') === null, 'Review HTTP failure is surfaced');
+assert(S.d.mistakes_review.items[0].stage === 0, 'Failed review leaves stored stage unchanged');
+assert(await asyncMistakes.deleteMistake('mk_async') === false && S.d.mistakes_review.items.length === 1, 'Failed delete preserves the mistake');
+let finishReview;
+globalThis.fetch = () => new Promise((resolve) => { finishReview = resolve; });
+const pendingReview = asyncMistakes.chooseOption('A');
+asyncMistakes.exitDrill();
+finishReview({ ok: true, json: async () => ({ record: { ...mistake, stage: 1, next_review_at: Date.now() / 1000 + 86400 }, stats: { due_count: 0 } }) });
+await pendingReview;
+assert(S.d.mistakes_review.items[0].stage === 1 && noticeCount === 1, 'Exited drill safely settles its save and updates rail');
+S.mock = true;
+globalThis.fetch = () => { throw new Error('Mock must not fetch'); };
+assert(await asyncMistakes.deleteMistake('mk_async') && S.d.mistakes_review.items.length === 0, 'Mock delete never changes live server data');
+S.mock = false;
+globalThis.fetch = undefined;
+report(`Frontend modules loaded; ${checks} state and rendering regression checks passed.`);

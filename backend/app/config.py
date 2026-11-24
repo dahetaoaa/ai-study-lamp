@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -84,7 +85,7 @@ class Settings(BaseSettings):
     companion_alert_cooldown_s: float = Field(default=30.0, ge=0.0, le=600.0)
     companion_away_seconds: float = Field(default=45.0, ge=5.0, le=600.0)
     companion_idle_seconds: float = Field(default=180.0, ge=10.0, le=1800.0)
-    phone_detector_backend: str = "auto"  # auto | onnx | local_vlm | heuristic
+    phone_detector_backend: Literal["auto", "onnx", "local_vlm", "heuristic"] = "auto"
     phone_detector_onnx: Path | None = None
     thermal_printer_device: str = ""  # 可选 ESC/POS 热敏打印机设备路径（空则自动回退浏览器小票打印）
     opencv_threads: int = 2

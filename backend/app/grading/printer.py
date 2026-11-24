@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import select
+import stat
 import threading
 import time
 from pathlib import Path
@@ -31,11 +34,11 @@ def _clean_printable_math(text: str) -> str:
         .replace("\\leq", "≤")
         .replace("\\geq", "≥")
         .replace("\\neq", "≠")
-        .replace("^2", "²")
-        .replace("^3", "³")
+        .replace("**", "^")
         .replace("_1", "₁")
         .replace("_2", "₂")
     )
+    s = re.sub(r"\^([23])(?!\d)", lambda m: "²" if m[1] == "2" else "³", s)
     s = re.sub(r"\\(?:left|right|text)\b", "", s)
     return re.sub(r"[ \t]+", " ", s).strip()
 
@@ -101,6 +104,7 @@ def build_receipt_text(variant: dict[str, Any]) -> str:
 
 def build_escpos_bytes(receipt_text: str, *, encoding: str = "gb18030") -> bytes:
     """构建兼容常见 58mm/80mm 国产热敏打印机的 ESC/POS 字节流（GB18030/UTF-8 安全降级）。"""
+    receipt_text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", receipt_text)
     init_cmd = b"\x1b@"  # ESC @ 初始化打印机
     cn_mode = b"\x1c&"  # FS & 进入汉字模式
     line_spacing = b"\x1b3\x24"  # 设置行距
@@ -112,25 +116,41 @@ def build_escpos_bytes(receipt_text: str, *, encoding: str = "gb18030") -> bytes
     return init_cmd + cn_mode + line_spacing + body + feed_and_cut
 
 
+_PRINT_LOCK = threading.Lock()
+
+
 def _write_device_nonblocking(path: Path, payload: bytes, timeout_s: float = 2.5) -> tuple[bool, str]:
-    error_holder: list[str] = []
-
-    def _writer():
-        try:
-            with open(path, "wb") as fp:
-                fp.write(payload)
-                fp.flush()
-        except OSError as exc:
-            error_holder.append(str(exc))
-
-    worker = threading.Thread(target=_writer, name="escpos-writer", daemon=True)
-    worker.start()
-    worker.join(timeout=timeout_s)
-    if worker.is_alive():
-        return False, "热敏设备写入超时"
-    if error_holder:
-        return False, error_holder[0]
-    return True, ""
+    # Never create/truncate regular files, follow symlinks, or leave a timed-out
+    # writer running after returning a browser fallback.
+    if not re.fullmatch(r"/dev/(?:usb/lp|lp|ttyUSB|ttyACM)\d+", str(path)):
+        return False, "仅支持本机打印机字符设备路径"
+    deadline = time.monotonic() + timeout_s
+    if not _PRINT_LOCK.acquire(timeout=timeout_s):
+        return False, "热敏设备正忙"
+    fd = None
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        if not stat.S_ISCHR(os.fstat(fd).st_mode):
+            return False, "打印目标不是字符设备"
+        remaining = memoryview(payload)
+        while remaining:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0 or not select.select([], [fd], [], max(0, timeout))[1]:
+                return False, "热敏设备写入超时"
+            try:
+                count = os.write(fd, remaining)
+            except BlockingIOError:
+                continue
+            if count <= 0:
+                return False, "热敏设备写入失败"
+            remaining = remaining[count:]
+        return True, ""
+    except (OSError, ValueError) as exc:
+        return False, str(exc)
+    finally:
+        if fd is not None:
+            os.close(fd)
+        _PRINT_LOCK.release()
 
 
 def print_variant_receipt(

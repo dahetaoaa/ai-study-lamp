@@ -186,15 +186,17 @@ class Engine:
                     or not frame_ts
                     or start - frame_ts > 1
                 )
-                prev_comp_status = self.companion.status
-                prev_phone = self.companion.phone_present
-                comp_state = await asyncio.to_thread(
+                prev_companion = self.companion.state_payload()
+                prev_comp_status = prev_companion["status"]
+                prev_phone = prev_companion["phone_present"]
+                await asyncio.to_thread(
                     self.companion.observe,
                     frame,
                     state,
                     now=start,
                     camera_available=comp_camera_ok,
                 )
+                comp_state = self.companion.state_payload()
                 self.session.data["companion"] = comp_state
                 if comp_camera_ok and (
                     self.camera.backend != "mock" or getattr(self.camera, "injected", None) is not None
@@ -604,6 +606,7 @@ class Engine:
         status: str,
         *,
         student_answer: str = "",
+        mastery_before: int | None = None,
     ) -> dict:
         """统一执行变式题判分后的状态落盘、WS广播、时间线提醒、知识图谱掌握度提升与错题遗忘曲线推进。"""
         variants = self.session.data.get("variants") or {}
@@ -611,14 +614,17 @@ class Engine:
         if not variant or status not in ("right", "wrong"):
             return {}
 
+        was_already_right = bool(variant.get("review_applied") or variant.get("status") == "right")
         subj = str(variant.get("subject") or "math")
         tag = str(variant.get("tag") or "")
-        mastery_before = get_node_mastery(subj, tag, self.session.data)["mastery"]
+        if mastery_before is None:
+            mastery_before = get_node_mastery(subj, tag, self.session.data)["mastery"]
 
         updated = {
             **variant,
             "status": status,
             "student_answer": str(student_answer or "").strip(),
+            "review_applied": was_already_right or status == "right",
             "graded_at": round(time.time(), 2),
         }
         self.session.data.setdefault("variants", {})[variant_id] = updated
@@ -631,7 +637,7 @@ class Engine:
         await self.session.emit({"type": "variant.updated", **updated, "variant": updated})
 
         mistake_record = None
-        if status == "right":
+        if status == "right" and not was_already_right:
             tag_label = tag or "当前考点"
             await self.session.timeline("ok", f"变式题判定正确 · {tag_label} 掌握度上升")
             if self.mistakes is not None:
@@ -646,7 +652,7 @@ class Engine:
                         )
                         if found:
                             mid = found["mistake_id"]
-                if mid and self.mistakes.get_mistake(mid) is not None:
+                if mid and await asyncio.to_thread(self.mistakes.get_mistake, mid) is not None:
                     mistake_record = await asyncio.to_thread(
                         self.mistakes.review,
                         mid,
@@ -714,6 +720,15 @@ class Engine:
             error_quad = (item.get("ink_quad") or area_quad) if verdict_status == "wrong" else None
             # 展示模型实时求出的答案，不再将模板答案作为正确答案发送给前端。
             reference = data.get("model_answer") or ""
+            variant_mastery_before = None
+            if matched_variant_id and verdict_status in ("right", "wrong"):
+                v_rec = (self.session.data.get("variants") or {}).get(matched_variant_id)
+                if v_rec:
+                    variant_mastery_before = get_node_mastery(
+                        str(v_rec.get("subject") or "math"),
+                        str(v_rec.get("tag") or ""),
+                        self.session.data,
+                    )["mastery"]
             await self.session.emit(
                 {
                     "type": "question.verdict",
@@ -761,6 +776,7 @@ class Engine:
                     matched_variant_id,
                     verdict_status,
                     student_answer=data.get("student_display") or raw,
+                    mastery_before=variant_mastery_before,
                 )
 
         prefetcher = cap.get("_active_prefetcher") or cap.get("prefetcher")

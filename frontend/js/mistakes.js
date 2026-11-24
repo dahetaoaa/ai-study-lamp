@@ -1,27 +1,18 @@
 // 04 错题复习工作台：错题持久化同步、艾宾浩斯遗忘曲线排程、无纸化快刷（选择题点选即判 / 主观题核对自评）与错题档案管理。
 
 import { S } from './store.js';
-import { $, esc, rich, tex, subjectName } from './util.js';
+import { $, esc, rich, tex, subjectName, extractChoiceLetter } from './util.js';
+
+export { extractChoiceLetter };
 
 const STAGE_NEXT_DAYS = { 0: 1, 1: 3, 2: 7, 3: 0 };
-
-export function extractChoiceLetter(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  if (/^[A-Ga-g]$/.test(s)) return s.toUpperCase();
-  const lead = s.match(/^\s*[\(（\[]?\s*([A-Ga-g])\s*(?:[\)）\]\.、．:：\s-]|$)/);
-  if (lead) return lead[1].toUpperCase();
-  const cn = s.match(/(?:选|答案(?:为|是)?)\s*([A-Ga-g])(?![A-Za-z])/i);
-  if (cn) return cn[1].toUpperCase();
-  return '';
-}
 
 export function normalizeChoiceOptions(item) {
   const rawOpts = Array.isArray(item?.options) ? item.options.filter((x) => String(x || '').trim()) : [];
   if (rawOpts.length) {
     return rawOpts.map((opt, idx) => {
       const str = String(opt).trim();
-      const m = str.match(/^\s*([A-Ga-g])\s*[.、．:：)）]\s*(.*)$/s);
+      const m = str.match(/^\s*([A-Ha-h])\s*[.、．:：)）]\s*(.*)$/s);
       if (m) {
         return { letter: m[1].toUpperCase(), label: m[2].trim() || str };
       }
@@ -37,7 +28,9 @@ export function normalizeChoiceOptions(item) {
 export function isChoiceMistake(item) {
   const qtype = String(item?.qtype || '').toLowerCase();
   if (qtype === 'choice') return Boolean(extractChoiceLetter(item?.model_answer));
-  return Array.isArray(item?.options) && item.options.length >= 2 && Boolean(extractChoiceLetter(item?.model_answer));
+  const rawOpts = Array.isArray(item?.options) ? item.options : [];
+  const prefixedOpts = rawOpts.filter((opt) => /^\s*[\(（\[]?[A-Ha-h][\)）\]\.、．:：]/.test(String(opt || '')));
+  return prefixedOpts.length >= 2 && Boolean(extractChoiceLetter(item?.model_answer));
 }
 
 export function stageBadgeLabel(stage, mastered = false) {
@@ -55,7 +48,7 @@ export function formatScheduleBadge(item, nowSec = Date.now() / 1000) {
     return '已掌握 · 完成 4 轮巩固';
   }
   const nra = Number(item.next_review_at || 0);
-  const due = item.is_due !== undefined ? Boolean(item.is_due) : nra <= nowSec;
+  const due = nra <= nowSec;
   if (due) {
     return `到期复习 · 第 ${(Number(item.stage) || 0) + 1} 轮`;
   }
@@ -80,7 +73,6 @@ function boardStepsHTML(steps) {
 
 function isItemDue(item, nowSec = Date.now() / 1000) {
   if (!item || item.mastered || Number(item.stage) >= 4) return false;
-  if (typeof item.is_due === 'boolean') return item.is_due;
   return Number(item.next_review_at || 0) <= nowSec;
 }
 
@@ -132,7 +124,8 @@ function recomputeLocalSummary(items) {
       const st = Math.max(0, Math.min(3, Number(r.stage) || 0));
       if (isItemDue(r, nowSec)) {
         dueCount++;
-        scoreSum += 0.25 + 0.10 * st;
+        const overdueDays = Math.max(0, (nowSec - Number(r.next_review_at ?? nowSec)) / 86400);
+        scoreSum += Math.max(0.10, 0.25 + 0.10 * st - Math.min(0.18, overdueDays * 0.04));
       } else {
         scoreSum += 0.75 + 0.07 * st;
       }
@@ -161,11 +154,13 @@ export function createMistakesView(app) {
   }
 
   async function fetchMistakes() {
-    if (typeof fetch !== 'function') return;
+    if (S.mock || typeof fetch !== 'function') return;
+    const before = S.d.mistakes_review;
     try {
       const r = await fetch('api/mistakes?filter=all&subject=all');
       if (r.ok) {
         const data = await r.json();
+        if (S.d.mistakes_review !== before) return;
         const stats = data.overall_stats || data.stats || data;
         S.d.mistakes_review = {
           items: Array.isArray(data.items) ? data.items : [],
@@ -174,6 +169,7 @@ export function createMistakesView(app) {
           mastered_count: Number(stats.mastered_count ?? 0),
           freshness_pct: Number(stats.freshness_pct ?? 100),
         };
+        app.onMistakesChanged?.();
       }
     } catch {
       /* 离线或单测环境回退到 S.d.mistakes_review */
@@ -181,6 +177,7 @@ export function createMistakesView(app) {
   }
 
   async function setActive(on) {
+    if (active === !!on) return;
     active = !!on;
     if (active) {
       await fetchMistakes();
@@ -240,56 +237,46 @@ export function createMistakesView(app) {
   }
 
   async function persistReview(mistakeId, result, userAnswer = '') {
-    // 先乐观同步本地状态，确保即时响应与离线/测试一致性
     const curState = reviewState();
-    const updatedList = (curState.items || []).map((it) =>
-      it.mistake_id === mistakeId ? localApplyReview(it, result, userAnswer) : it
-    );
-    const localSummary = recomputeLocalSummary(updatedList);
-    S.d.mistakes_review = localSummary;
-    const localRec = updatedList.find((it) => it.mistake_id === mistakeId) || null;
-
-    if (typeof fetch !== 'function') return localRec;
+    if (S.mock || typeof fetch !== 'function') {
+      const items = curState.items.map((it) => it.mistake_id === mistakeId ? localApplyReview(it, result, userAnswer) : it);
+      S.d.mistakes_review = recomputeLocalSummary(items);
+      app.onMistakesChanged?.();
+      return items.find((it) => it.mistake_id === mistakeId) || null;
+    }
     try {
       const r = await fetch(`api/mistakes/${encodeURIComponent(mistakeId)}/review`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result, user_answer: userAnswer }),
       });
-      if (r.ok) {
-        const body = await r.json();
-        const serverRec = body.record || body.item || localRec;
-        const mergedItems = (S.d.mistakes_review?.items || []).map((it) =>
-          it.mistake_id === mistakeId ? serverRec : it
-        );
-        const st = body.stats || body;
-        S.d.mistakes_review = {
-          items: mergedItems,
-          due_count: Number(st.due_count ?? localSummary.due_count),
-          active_count: Number(st.active_count ?? localSummary.active_count),
-          mastered_count: Number(st.mastered_count ?? localSummary.mastered_count),
-          freshness_pct: Number(st.freshness_pct ?? localSummary.freshness_pct),
-        };
-        return serverRec;
-      }
+      if (!r.ok) throw new Error('review failed');
+      const body = await r.json();
+      const serverRec = body.record || body.item;
+      if (!serverRec) throw new Error('missing review');
+      const items = reviewState().items.map((it) => it.mistake_id === mistakeId ? serverRec : it);
+      S.d.mistakes_review = { ...recomputeLocalSummary(items), ...(body.stats || {}) };
+      app.onMistakesChanged?.();
+      return serverRec;
     } catch {
-      /* 网络异常保留本地状态 */
+      app.toast?.('复习结果未保存，请检查连接后重试', 'alert');
+      return null;
     }
-    return localRec;
   }
 
   async function deleteMistake(mistakeId) {
-    const curState = reviewState();
-    const rest = (curState.items || []).filter((it) => it.mistake_id !== mistakeId);
-    S.d.mistakes_review = recomputeLocalSummary(rest);
-    if (typeof fetch === 'function') {
+    if (!S.mock && typeof fetch === 'function') {
       try {
-        await fetch(`api/mistakes/${encodeURIComponent(mistakeId)}`, { method: 'DELETE' });
+        const r = await fetch(`api/mistakes/${encodeURIComponent(mistakeId)}`, { method: 'DELETE' });
+        if (!r.ok && r.status !== 404) throw new Error('delete failed');
       } catch {
-        /* ignore */
+        app.toast?.('删除错题失败，请重试', 'alert');
+        return false;
       }
     }
+    S.d.mistakes_review = recomputeLocalSummary(reviewState().items.filter((it) => it.mistake_id !== mistakeId));
+    app.onMistakesChanged?.();
     render();
+    return true;
   }
 
   async function chooseOption(letter) {
@@ -302,18 +289,23 @@ export function createMistakesView(app) {
     const isCorrect = Boolean(target) && pick === target;
     const result = isCorrect ? 'correct' : 'wrong';
 
-    drill.selectedChoice = pick;
-    drill.revealed = true;
-    drill.answered = true;
-    drill.lastResult = result;
-    if (isCorrect) {
-      drill.correctCount++;
-      if ((Number(cur.stage) || 0) >= 3) drill.masteredGain++;
-    } else {
-      drill.wrongCount++;
-    }
+    const currentDrill = drill;
+    currentDrill.pending = true;
+    currentDrill.answered = true;
     const updated = await persistReview(cur.mistake_id, result, pick);
-    drill.updatedRecord = updated;
+    if (drill !== currentDrill) return updated;
+    currentDrill.pending = false;
+    currentDrill.answered = Boolean(updated);
+    if (updated) {
+      currentDrill.selectedChoice = pick;
+      currentDrill.revealed = true;
+      currentDrill.lastResult = result;
+      if (isCorrect) {
+        currentDrill.correctCount++;
+        if (!cur.mastered && Number(cur.stage) === 3) currentDrill.masteredGain++;
+      } else currentDrill.wrongCount++;
+      currentDrill.updatedRecord = updated;
+    }
     render();
     return updated;
   }
@@ -330,23 +322,28 @@ export function createMistakesView(app) {
     const cur = drill.queue[drill.index];
     if (!cur) return null;
     const norm = result === 'correct' ? 'correct' : 'wrong';
-    drill.revealed = true;
-    drill.answered = true;
-    drill.lastResult = norm;
-    if (norm === 'correct') {
-      drill.correctCount++;
-      if ((Number(cur.stage) || 0) >= 3) drill.masteredGain++;
-    } else {
-      drill.wrongCount++;
+    const currentDrill = drill;
+    currentDrill.pending = true;
+    currentDrill.answered = true;
+    const updated = await persistReview(cur.mistake_id, norm, currentDrill.draftAnswer);
+    if (drill !== currentDrill) return updated;
+    currentDrill.pending = false;
+    currentDrill.answered = Boolean(updated);
+    if (updated) {
+      currentDrill.revealed = true;
+      currentDrill.lastResult = norm;
+      if (norm === 'correct') {
+        currentDrill.correctCount++;
+        if (!cur.mastered && Number(cur.stage) === 3) currentDrill.masteredGain++;
+      } else currentDrill.wrongCount++;
+      currentDrill.updatedRecord = updated;
     }
-    const updated = await persistReview(cur.mistake_id, norm, drill.draftAnswer);
-    drill.updatedRecord = updated;
     render();
     return updated;
   }
 
   function nextDrillCard() {
-    if (!drill || drill.completed) return;
+    if (!drill || drill.completed || !drill.answered || drill.pending) return;
     if (drill.index + 1 >= drill.queue.length) {
       drill.completed = true;
     } else {
