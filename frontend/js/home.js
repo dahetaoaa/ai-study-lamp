@@ -25,7 +25,7 @@ function formatNum(n) {
 
 export function createHomeAndGraph(app) {
   const state = {
-    route: 'overview', // overview | math | en | workbench | vocab | notes
+    route: 'overview', // overview | math | en | workbench | vocab | notes | mistakes
     wbTab: 'hw',
     overview: null,
     graphs: { math: null, en: null },
@@ -87,7 +87,7 @@ export function createHomeAndGraph(app) {
     shell.dataset.route = state.route;
     viewOverview.hidden = state.route !== 'overview';
     viewGraph.hidden = !(state.route === 'math' || state.route === 'en');
-    viewFeature.hidden = !(state.route === 'vocab' || state.route === 'notes');
+    viewFeature.hidden = !(state.route === 'vocab' || state.route === 'notes' || state.route === 'mistakes');
     viewWorkbench.hidden = state.route !== 'workbench';
 
     // 更新左侧导航栏 aria-current 高亮
@@ -118,9 +118,7 @@ export function createHomeAndGraph(app) {
         state.selectedNodeKey = opts.nodeKey || (state.kgSubj === 'math' ? g.current.section_code : g.current.unit_id);
       }
       renderGraphView(true);
-    } else if (state.route === 'vocab') {
-      renderFeatureView();
-    } else if (state.route === 'notes') {
+    } else if (state.route === 'vocab' || state.route === 'notes' || state.route === 'mistakes') {
       renderFeatureView();
     }
 
@@ -171,11 +169,33 @@ export function createHomeAndGraph(app) {
     $('#fnHwBar').style.width = `${hwPct}%`;
     $('#fnHwStat').textContent = `${donePages} / ${targetPages}`;
 
-    const baseDue = 4;
-    const dueTotal = baseDue + wrongQs.length;
-    const freshPct = state.overview?.student?.mistake_freshness_pct ?? Math.max(58, 71 - wrongQs.length * 2);
-    $('#fnMkSub').textContent = `${dueTotal} 题到期复习`;
-    $('#fnMkPill').textContent = String(dueTotal);
+    const mr = S.d.mistakes_review;
+    const hasMr = mr && typeof mr.due_count === 'number';
+    const dueTotal = hasMr
+      ? mr.due_count
+      : (state.overview?.tasks?.mistakes?.due_count ?? wrongQs.length);
+    const activeTotal = hasMr
+      ? (mr.active_count ?? dueTotal)
+      : (state.overview?.tasks?.mistakes?.active_count ?? dueTotal);
+    const freshPct = Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(
+          hasMr
+            ? (mr.freshness_pct ?? 100)
+            : (state.overview?.student?.mistake_freshness_pct ?? (wrongQs.length ? Math.max(25, 100 - wrongQs.length * 15) : 100))
+        )
+      )
+    );
+    $('#fnMkSub').textContent = dueTotal > 0
+      ? `${dueTotal} 题到期复习`
+      : activeTotal > 0
+        ? `${activeTotal} 题排期巩固中`
+        : '暂无待复习错题';
+    const mkPill = $('#fnMkPill');
+    mkPill.textContent = String(dueTotal);
+    mkPill.classList.toggle('alert', dueTotal > 0);
     $('#fnMkBar').style.width = `${freshPct}%`;
     $('#fnMkStat').textContent = `保鲜 ${freshPct}%`;
 
@@ -610,11 +630,14 @@ export function createHomeAndGraph(app) {
     }
   }
 
-  /* ---------- 单词背诵 / 笔记检查轻量二级页 ---------- */
+  /* ---------- 单词背诵 / 笔记检查 / 错题复习二级页 ---------- */
   function renderFeatureView() {
     if (state.route === 'vocab') {
       $('#vfTitle').textContent = '单词背诵 · 语音跟读与随机抽背闯关';
       app.renderVocab?.();
+    } else if (state.route === 'mistakes') {
+      $('#vfTitle').textContent = '错题复习 · 遗忘曲线排程与无纸化快刷';
+      app.renderMistakes?.();
     } else {
       $('#vfTitle').textContent = '笔记检查 · 自动抓拍与模板诊断';
       app.renderNotes?.();
@@ -707,7 +730,7 @@ export function createHomeAndGraph(app) {
   // 支持 URL hash 直达或浏览器后退
   function applyInitialHash() {
     const h = (location.hash || '').replace(/^#/, '');
-    if (h === 'math' || h === 'en' || h === 'vocab' || h === 'notes') {
+    if (h === 'math' || h === 'en' || h === 'vocab' || h === 'notes' || h === 'mistakes') {
       navigate(h, { fromPop: true });
     } else if (h.startsWith('workbench')) {
       const tab = h.split('/')[1] || 'hw';
@@ -720,7 +743,13 @@ export function createHomeAndGraph(app) {
 
   function onSessionUpdated(evType) {
     renderRailStats();
-    if (evType === 'page.grade_done' || evType === 'question.verdict' || evType === 'note.evaluated' || evType === 'session.snapshot') {
+    if (
+      evType === 'page.grade_done'
+      || evType === 'question.verdict'
+      || evType === 'note.evaluated'
+      || evType === 'mistakes.updated'
+      || evType === 'session.snapshot'
+    ) {
       loadOverview();
       if (state.route === 'math' || state.route === 'en') {
         ensureGraph(state.kgSubj, true).then(() => renderGraphView(false));

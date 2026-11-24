@@ -54,9 +54,10 @@ def _extract_page_kwargs(extract_fn, pre_rect, on_partial):
 
 
 class Engine:
-    def __init__(self, settings, session, camera, library, clients):
+    def __init__(self, settings, session, camera, library, clients, mistakes=None):
         self.settings, self.session, self.camera = settings, session, camera
         self.library, self.clients = library, clients
+        self.mistakes = mistakes
         self.question_bank = QuestionBank.from_library(library)
         self.hwr = HWRClient(clients)
         self.page_ocr = PageOCRClient(clients)
@@ -519,9 +520,10 @@ class Engine:
         verdict_status = None
         explained = ""
         verdict_data = None
+        recorded_mistake_id = None
 
         async def verdict(data, source):
-            nonlocal verdict_status, verdict_data
+            nonlocal verdict_status, verdict_data, recorded_mistake_id
             if verdict_status is not None:
                 return
             if low:
@@ -566,6 +568,27 @@ class Engine:
                     "step_diagnosis": data.get("step_diagnosis"),
                 }
             )
+            if verdict_status == "wrong" and self.mistakes is not None:
+                subj = (
+                    self.session.data.get("captures", {}).get(cid, {}).get("subject")
+                    or (cap["match"].template.paper.get("subject") if cap.get("match") else None)
+                    or question.get("subject")
+                    or "math"
+                )
+                rec = await asyncio.to_thread(
+                    self.mistakes.record_wrong_question,
+                    question,
+                    subject=subj,
+                    student_answer=data.get("student_display") or raw,
+                    model_answer=data.get("model_answer") or reference,
+                    error_note=data.get("error_note") or "",
+                    error_step_desc=data.get("error_step_desc") or "",
+                    explain_text=explained or question.get("analysis") or "",
+                    board_steps=data.get("board_steps") or [],
+                )
+                recorded_mistake_id = rec["mistake_id"]
+                summary = await asyncio.to_thread(self.mistakes.summary_payload)
+                await self.session.emit({"type": "mistakes.updated", **summary})
 
         prefetcher = cap.get("_active_prefetcher") or cap.get("prefetcher")
         handle = None
@@ -733,12 +756,27 @@ class Engine:
                 await verdict({"status": "blank", "student_display": ""}, "local")
             else:
                 self.session.data["questions"][uid]["status"] = "idle"
+        board_steps = (verdict_data or {}).get("board_steps", [])
+        if (
+            verdict_status == "wrong"
+            and self.mistakes is not None
+            and recorded_mistake_id
+            and (explained or board_steps)
+        ):
+            await asyncio.to_thread(
+                self.mistakes.update_explanation,
+                recorded_mistake_id,
+                explain_text=explained,
+                board_steps=board_steps,
+            )
+            summary = await asyncio.to_thread(self.mistakes.summary_payload)
+            await self.session.emit({"type": "mistakes.updated", **summary})
         await self.session.emit(
             {
                 "type": "question.explain_done",
                 **context,
                 "full_text": explained,
-                "board_steps": (verdict_data or {}).get("board_steps", []),
+                "board_steps": board_steps,
             }
         )
         return verdict_status

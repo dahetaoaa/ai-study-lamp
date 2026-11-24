@@ -39,6 +39,13 @@ class Session:
             "questions": {},
             "notes": {},
             "active_note_id": None,
+            "mistakes_review": {
+                "items": [],
+                "due_count": 0,
+                "active_count": 0,
+                "mastered_count": 0,
+                "freshness_pct": 100,
+            },
             "threads": {"all": []},
             "events": [],
             "study_started_at": time.time(),
@@ -149,6 +156,8 @@ class Session:
         elif typ == "vocab.speak":
             if isinstance(event.get("turn_seq"), int):
                 d["turn_seq"] = event["turn_seq"]
+        elif typ == "mistakes.updated":
+            d["mistakes_review"] = {k: v for k, v in event.items() if k != "type"}
 
     async def timeline(self, kind, text):
         await self.emit(

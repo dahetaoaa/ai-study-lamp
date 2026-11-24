@@ -27,6 +27,7 @@ from app.config import ROOT, Settings
 from app.engine import Engine
 from app.grading.client import ModelClients
 from app.knowledge.service import get_overview_payload, get_subject_graph
+from app.mistakes import HomeworkMistakeStore
 from app.notes import NOTE_TEMPLATE
 from app.state import Session
 from app.vision.camera import Camera
@@ -50,6 +51,11 @@ class SnapshotRequest(BaseModel):
     grade: bool = True
 
 
+class MistakeReviewRequest(BaseModel):
+    result: str = Field(..., min_length=1, max_length=32)
+    user_answer: str = Field(default="", max_length=2000)
+
+
 def decode_image(data):
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None or image.shape[0] * image.shape[1] > 24_000_000:
@@ -68,8 +74,20 @@ def create_app(settings=None):
         await asyncio.to_thread(app.state.library.load)
         app.state.clients = ModelClients(settings)
         app.state.camera = Camera(settings)
+        mistakes_path = settings.homework_mistakes_path
+        if mistakes_path is None and settings.templates_dir != ROOT / "data/templates":
+            mistakes_path = settings.templates_dir / "homework_mistakes.json"
+        app.state.mistakes = HomeworkMistakeStore(mistakes_path)
+        app.state.session.data["mistakes_review"] = await asyncio.to_thread(
+            app.state.mistakes.summary_payload
+        )
         app.state.engine = Engine(
-            settings, app.state.session, app.state.camera, app.state.library, app.state.clients
+            settings,
+            app.state.session,
+            app.state.camera,
+            app.state.library,
+            app.state.clients,
+            mistakes=app.state.mistakes,
         )
         app.state.recorder = Recorder(settings, app.state.camera, app.state.engine.stability.parameters())
         app.state.engine.recorder = app.state.recorder
@@ -175,10 +193,16 @@ def create_app(settings=None):
     @app.get("/api/session/state")
     async def session_state():
         app.state.session.data["recording"] = app.state.recorder.status()
+        app.state.session.data["mistakes_review"] = await asyncio.to_thread(
+            app.state.mistakes.summary_payload
+        )
         return app.state.session.snapshot()
 
     @app.get("/api/knowledge/overview")
     async def knowledge_overview():
+        app.state.session.data["mistakes_review"] = await asyncio.to_thread(
+            app.state.mistakes.summary_payload
+        )
         return get_overview_payload(app.state.session.data)
 
     @app.get("/api/knowledge/graph/{subject}")
@@ -215,6 +239,83 @@ def create_app(settings=None):
     async def vocab_delete_mistake(word_key: str):
         await app.state.vocab.remove_mistake(word_key)
         return {"ok": True, "count": app.state.vocab.mistakes.count()}
+
+    @app.get("/api/mistakes")
+    async def list_homework_mistakes(
+        filter: str = Query("all"),
+        subject: str = Query("all"),
+    ):
+        flt = filter.strip().lower()
+        subj = subject.strip().lower()
+        if flt not in ("due", "all", "mastered", "active"):
+            raise HTTPException(400, "filter 参数仅支持 due | all | mastered")
+        if subj not in ("all", "math", "en"):
+            raise HTTPException(400, "subject 参数仅支持 all | math | en")
+        items = await asyncio.to_thread(
+            app.state.mistakes.list_mistakes,
+            filter_mode=flt,
+            subject=subj,
+        )
+        stats = await asyncio.to_thread(app.state.mistakes.stats, subject=subj)
+        overall = await asyncio.to_thread(app.state.mistakes.summary_payload)
+        app.state.session.data["mistakes_review"] = overall
+        return {
+            "items": items,
+            "filter": flt,
+            "subject": subj,
+            **stats,
+            "stats": stats,
+            "overall_stats": {
+                "due_count": overall["due_count"],
+                "active_count": overall["active_count"],
+                "mastered_count": overall["mastered_count"],
+                "freshness_pct": overall["freshness_pct"],
+            },
+        }
+
+    @app.post("/api/mistakes/{mistake_id}/review")
+    async def review_homework_mistake(mistake_id: str, body: MistakeReviewRequest):
+        try:
+            record = await asyncio.to_thread(
+                app.state.mistakes.review_mistake,
+                mistake_id,
+                body.result,
+                user_answer=body.user_answer,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "错题记录不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        summary = await asyncio.to_thread(app.state.mistakes.summary_payload)
+        await app.state.session.emit({"type": "mistakes.updated", **summary})
+        stats = {
+            "due_count": summary["due_count"],
+            "active_count": summary["active_count"],
+            "mastered_count": summary["mastered_count"],
+            "freshness_pct": summary["freshness_pct"],
+        }
+        return {
+            "ok": True,
+            "item": record,
+            "record": record,
+            **stats,
+            "stats": stats,
+        }
+
+    @app.delete("/api/mistakes/{mistake_id}")
+    async def delete_homework_mistake(mistake_id: str):
+        removed = await asyncio.to_thread(app.state.mistakes.remove_mistake, mistake_id)
+        if not removed:
+            raise HTTPException(404, "错题记录不存在")
+        summary = await asyncio.to_thread(app.state.mistakes.summary_payload)
+        await app.state.session.emit({"type": "mistakes.updated", **summary})
+        stats = {
+            "due_count": summary["due_count"],
+            "active_count": summary["active_count"],
+            "mastered_count": summary["mastered_count"],
+            "freshness_pct": summary["freshness_pct"],
+        }
+        return {"ok": True, "mistake_id": mistake_id, **stats, "stats": stats}
 
     async def recording_call(fn, *args):
         try:
@@ -433,6 +534,9 @@ def create_app(settings=None):
             session.reset()
             session.data["turn_seq"] = seq
             app.state.vocab._init_state()
+            session.data["mistakes_review"] = await asyncio.to_thread(
+                app.state.mistakes.summary_payload
+            )
             engine.captures.clear()
             engine.note_captures.clear()
             await engine.reset_detector()

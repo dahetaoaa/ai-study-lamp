@@ -12,6 +12,7 @@ export function emptyData() {
     questions: {},
     notes: {},
     active_note_id: null,
+    mistakes_review: { items: [], due_count: 0, active_count: 0, mastered_count: 0, freshness_pct: 100 },
     vocab: { active: false, status: 'idle', mode: 'shadow', source: 'en_9_u5', mistakes: [], mistakes_count: 0 },
     threads: { all: [] },
     events: [],
@@ -84,6 +85,8 @@ export function applyServerEvent(d, ev) {
     d.vocab = omit(ev, 'type');
   } else if (typ === 'vocab.speak') {
     if (typeof ev.turn_seq === 'number') d.turn_seq = ev.turn_seq;
+  } else if (typ === 'mistakes.updated') {
+    d.mistakes_review = omit(ev, 'type');
   }
 }
 

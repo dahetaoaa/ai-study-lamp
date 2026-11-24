@@ -418,6 +418,18 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
     evaluated_notes = [n for n in notes_map.values() if isinstance(n, dict) and n.get("status") == "done" and isinstance(n.get("score"), (int, float))]
     latest_note_score = int(evaluated_notes[-1]["score"]) if evaluated_notes else 78
 
+    mr = (session_data or {}).get("mistakes_review")
+    if isinstance(mr, dict) and "due_count" in mr:
+        due_count = int(mr.get("due_count", 0))
+        active_count = int(mr.get("active_count", 0))
+        mastered_count = int(mr.get("mastered_count", 0))
+        freshness_pct = max(0, min(100, int(mr.get("freshness_pct", 100))))
+    else:
+        due_count = len(wrong_qs)
+        active_count = len(wrong_qs)
+        mastered_count = 0
+        freshness_pct = 100 if not wrong_qs else max(25, 100 - len(wrong_qs) * 15)
+
     return {
         "student": {
             "name": "小宇",
@@ -425,7 +437,7 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
             "term_label": "九年级上学期 · 第 10 周",
             "streak_days": 23,
             "knowledge_lit_pct": overall_lit_pct,
-            "mistake_freshness_pct": max(58, 71 - len(wrong_qs) * 2 + (2 if done_qs and not wrong_qs else 0)),
+            "mistake_freshness_pct": freshness_pct,
         },
         "tasks": {
             "homework": {
@@ -440,7 +452,13 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
                 "unit": "九全 Unit 5",
                 "mistakes_count": int(((session_data or {}).get("vocab") or {}).get("mistakes_count", 0)),
             },
-            "mistakes": {"due_count": 4 + len(wrong_qs), "session_wrong": len(wrong_qs)},
+            "mistakes": {
+                "due_count": due_count,
+                "active_count": active_count,
+                "mastered_count": mastered_count,
+                "freshness_pct": freshness_pct,
+                "session_wrong": len(wrong_qs),
+            },
         },
         "subjects": {
             "math": {

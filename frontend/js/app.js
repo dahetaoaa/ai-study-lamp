@@ -11,6 +11,7 @@ import { createCaptureControls } from './capture-controls.js';
 import { createHomeAndGraph } from './home.js';
 import { createNotesView } from './notes.js';
 import { createVocabView } from './vocab.js';
+import { createMistakesView } from './mistakes.js';
 
 const params = new URLSearchParams(location.search);
 S.mock = params.get('mock') === '1';
@@ -116,6 +117,9 @@ const app = {
   renderVocab() {
     vocabView.setActive(true);
   },
+  renderMistakes() {
+    mistakesView.setActive(true);
+  },
   onRouteChange(route, wbTab) {
     const wantTarget = route === 'notes' ? 'notes' : 'homework';
     const wantVoice = route === 'vocab' ? 'vocab' : 'chat';
@@ -134,6 +138,7 @@ const app = {
     if (route === 'workbench') {
       notesView.setActive(false);
       vocabView.setActive(false);
+      mistakesView.setActive(false);
       if (wbTab && ['hw', 'mistakes', 'report'].includes(wbTab)) {
         S.ui.nav = wbTab;
       }
@@ -142,15 +147,23 @@ const app = {
       setTimeout(() => stage.reframe(true), 20);
     } else if (route === 'notes') {
       vocabView.setActive(false);
+      mistakesView.setActive(false);
       stage.render();
       notesView.setActive(true);
     } else if (route === 'vocab') {
       notesView.setActive(false);
+      mistakesView.setActive(false);
       stage.render();
       vocabView.setActive(true);
+    } else if (route === 'mistakes') {
+      notesView.setActive(false);
+      vocabView.setActive(false);
+      stage.render();
+      mistakesView.setActive(true);
     } else {
       notesView.setActive(false);
       vocabView.setActive(false);
+      mistakesView.setActive(false);
       stage.render();
     }
   },
@@ -207,6 +220,7 @@ const panel = createPanel(app);
 const captureControls = createCaptureControls(app);
 const notesView = createNotesView(app);
 const vocabView = createVocabView(app);
+const mistakesView = createMistakesView(app);
 const home = createHomeAndGraph(app);
 
 const renderAll = batcher(() => { sidebar.render(); stage.render(); panel.render(); captureControls.render(); });
@@ -273,6 +287,7 @@ function handleEvent(ev) {
       home.onSessionUpdated(t);
       notesView.render();
       vocabView.render();
+      mistakesView.render();
       return;
     }
     case 'camera.state':
@@ -303,6 +318,11 @@ function handleEvent(ev) {
       S.voice.pendingTTS = true;
       if (typeof ev.turn_seq === 'number') audio.setActive(ev.turn_seq);
       vocabView.onVoiceUpdate();
+      return;
+    case 'mistakes.updated':
+      applyServerEvent(S.d, ev);
+      mistakesView.onEvent(ev);
+      home.onSessionUpdated(t);
       return;
     case 'recording.state':
       captureControls.event(ev);

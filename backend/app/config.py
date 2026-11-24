@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     camera_height: int = 1080
     templates_dir: Path = ROOT / "data/templates"
     fixture_template: Path | None = None
+    homework_mistakes_path: Path | None = None
     mock_captures_dir: Path = ROOT / "data/mock_captures"
     hwr_base_url: str = "http://127.0.0.1:8001/v1"
     hwr_model: str = "Qwen3.5-2B"

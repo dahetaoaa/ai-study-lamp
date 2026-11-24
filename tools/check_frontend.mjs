@@ -8,6 +8,7 @@ const { createPanel } = await import('../frontend/js/panel.js');
 const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar.js');
 const { createNotesView } = await import('../frontend/js/notes.js');
 const { createVocabView } = await import('../frontend/js/vocab.js');
+const { createMistakesView, extractChoiceLetter } = await import('../frontend/js/mistakes.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
@@ -147,4 +148,87 @@ const vocabHtml = element('#vfBody').innerHTML;
 assert(vocabHtml.includes('玻璃') && vocabHtml.includes('made of ____') && vocabHtml.includes('再试一次'), 'Vocab quiz retry masks phrase and shows hint');
 assert(!vocabHtml.includes('made of glass'), 'Vocab quiz hidden state must not spoil unmasked phrase');
 vocabView.setActive(false);
-print('Frontend modules loaded; 31 state and rendering regression checks passed.');
+
+// 04 错题复习状态同步、遗忘曲线无纸化快刷（选择题防剧透点选即判 + 主观题核对自评）回归测试
+S.d = emptyData();
+assert(extractChoiceLetter('B. x²-3=0') === 'B' && extractChoiceLetter('A') === 'A', 'Choice letter extraction handles full option text');
+applyServerEvent(S.d, {
+  type: 'mistakes.updated',
+  due_count: 2,
+  active_count: 2,
+  mastered_count: 1,
+  freshness_pct: 58,
+  items: [
+    {
+      mistake_id: 'mk_choice_1',
+      key: 'math:方程x2-1=0的解是()',
+      subject: 'math',
+      no: '2',
+      qtype: 'choice',
+      stem: '方程 x² - 1 = 0 的解是（ ）',
+      options: ['A. x₁=1, x₂=-1', 'B. x=1', 'C. x=-1', 'D. x=0'],
+      passage: '',
+      tag: '平方根解方程',
+      student_answer: 'C',
+      model_answer: 'A. x₁=1, x₂=-1',
+      error_note: '漏掉了负根',
+      error_step_desc: '',
+      explain_text: '开平方应得正负两个根。',
+      board_steps: [{ latex: 'x = \\pm 1', label: '开平方' }],
+      wrong_count: 2,
+      review_count: 0,
+      stage: 0,
+      is_due: true,
+      next_review_at: 0,
+      mastered: false,
+    },
+    {
+      mistake_id: 'mk_fill_2',
+      key: 'en:theringis_ofsilver',
+      subject: 'en',
+      no: '5',
+      qtype: 'fill',
+      stem: 'The ring is ____ (make) of silver.',
+      options: [],
+      passage: 'Traditional crafts in China.',
+      tag: '一般现在时的被动语态',
+      student_answer: 'make',
+      model_answer: 'made',
+      error_note: 'be made of 用过去分词',
+      error_step_desc: '',
+      explain_text: '主语 ring 与 make 为被动关系，填 made。',
+      board_steps: [],
+      wrong_count: 1,
+      review_count: 1,
+      stage: 1,
+      is_due: true,
+      next_review_at: 0,
+      mastered: false,
+    },
+  ],
+});
+assert(S.d.mistakes_review.due_count === 2 && S.d.mistakes_review.freshness_pct === 58, 'mistakes.updated syncs into session store');
+const mistakesView = createMistakesView({ send() {}, toast() {} });
+await mistakesView.setActive(true);
+const mkArchHtml = element('#vfBody').innerHTML;
+assert(mkArchHtml.includes('开始到期快刷（2 题）') && mkArchHtml.includes('平方根解方程') && mkArchHtml.includes('单独重练'), 'Mistakes view renders summary strip and archive list');
+assert(mistakesView.startDrill() === true, 'Quick drill starts with due items');
+const mkDrillBefore = element('#vfBody').innerHTML;
+assert(mkDrillBefore.includes('1 / 2') && mkDrillBefore.includes('第 1 轮复习 · 下次间隔 1 天'), 'Quick drill renders progress and forgetting curve badge');
+assert(!mkDrillBefore.includes('当时错答') && !mkDrillBefore.includes('漏掉了负根'), 'Quick drill hides original wrong answer and explanation before answering');
+await mistakesView.chooseOption('A');
+const mkDrillAfterChoice = element('#vfBody').innerHTML;
+assert(mkDrillAfterChoice.includes('本次复习通过') && mkDrillAfterChoice.includes('当时错答') && mkDrillAfterChoice.includes('开平方应得正负两个根'), 'Selecting choice option grades immediately and reveals explanation');
+mistakesView.nextDrillCard();
+const mkFillBefore = element('#vfBody').innerHTML;
+assert(mkFillBefore.includes('2 / 2') && mkFillBefore.includes('查看解析核对') && !mkFillBefore.includes('主语 ring 与 make 为被动关系'), 'Fill drill hides explanation until reveal button clicked');
+mistakesView.revealAnswer('made');
+const mkFillRevealed = element('#vfBody').innerHTML;
+assert(mkFillRevealed.includes('已掌握（推后复习）') && mkFillRevealed.includes('还是不会（重新排期）') && mkFillRevealed.includes('主语 ring 与 make 为被动关系'), 'Reveal displays model answer and self-check buttons');
+await mistakesView.submitSelfCheck('correct');
+mistakesView.nextDrillCard();
+const mkDoneHtml = element('#vfBody').innerHTML;
+assert(mkDoneHtml.includes('已完成 2 道错题无纸化复习') && S.d.mistakes_review.due_count === 0, 'Completing drill updates due_count and shows completion card');
+mistakesView.setActive(false);
+
+print('Frontend modules loaded; 40 state and rendering regression checks passed.');
