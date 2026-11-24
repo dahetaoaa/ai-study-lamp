@@ -3,7 +3,7 @@
 // GJS already exposes window as a read-only alias of the global object.
 globalThis.matchMedia = () => ({ matches: false });
 
-const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote, formatCompanionView } = await import('../frontend/js/store.js');
+const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote, formatCompanionView, variantsForQuestion } = await import('../frontend/js/store.js');
 const { createPanel } = await import('../frontend/js/panel.js');
 const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar.js');
 const { createNotesView } = await import('../frontend/js/notes.js');
@@ -273,4 +273,85 @@ assert(pausedView.dotTone === 'off' && pausedView.status === 'paused', 'Paused s
 renderCompanionDom(S.d.companion, { mock: false });
 assert(element('#companionVoiceBtn').textContent === '静音' && element('#companionToggleBtn').textContent === '恢复', 'Mute and pause toggle labels update on state change');
 
-print('Frontend modules loaded; 51 state and rendering regression checks passed.');
+// 05 同考点变式题生成、SymPy/双检验算标识、隐藏参考解答防剧透、小票打印弹窗与掌握度闭环回归测试
+S.d = emptyData();
+S.ui.varSolOpen = new Set();
+applyServerEvent(S.d, { type: 'capture.taken', capture_id: 'cap_v1', ts: '21:30:00' });
+applyServerEvent(S.d, {
+  type: 'page.matched',
+  capture_id: 'cap_v1',
+  subject: 'math',
+  page_no: 1,
+  paper_id: 'p_v1',
+  questions: [
+    {
+      question_uid: 'vq_1',
+      capture_id: 'cap_v1',
+      no: '1',
+      qtype: 'fill',
+      stem: '解方程：x² = 3x',
+      tag: '因式分解法',
+      status: 'wrong',
+      student_display: 'x=3',
+      model_answer: 'x₁=0, x₂=3',
+      error_note: '两边同除以 x 漏掉根 x=0',
+    },
+  ],
+});
+S.d.selected_question_uid = 'vq_1';
+panel.render();
+const varEmptyHtml = element('#pBody').innerHTML;
+assert(varEmptyHtml.includes('生成同考点变式题') && varEmptyHtml.includes('var-gen-btn primary'), 'Wrong question renders prominent variant generator CTA');
+
+applyServerEvent(S.d, {
+  type: 'variant.created',
+  variant: {
+    variant_id: 'var_test_01',
+    source_question_uid: 'vq_1',
+    subject: 'math',
+    qtype: 'fill',
+    stem: '解方程：(x - 2)² = 2(x - 2)',
+    options: [],
+    answer: '2, 4',
+    answer_display: 'x₁ = 2, x₂ = 4',
+    solution_steps: ['移项提公因式得 (x-2)(x-4)=0', '故 x₁=2, x₂=4'],
+    trap_note: '切勿约去含未知数因式 (x-2)',
+    tag: '因式分解法',
+    verified: true,
+    verified_by: 'sympy',
+    verification_detail: 'SymPy 实数根集验算通过：{2, 4}',
+    printed: false,
+    status: 'pending',
+    created_at: 1700000100,
+  },
+});
+assert(variantsForQuestion('vq_1').length === 1, 'variant.created indexes variant under source question');
+panel.render();
+const varPendingHtml = element('#pBody').innerHTML;
+assert(varPendingHtml.includes('SymPy 验算通过') && varPendingHtml.includes('待练习'), 'Variant card renders SymPy verification badge and pending status');
+assert(varPendingHtml.includes('打印小票') && varPendingHtml.includes('核对答案') && varPendingHtml.includes('查看参考解答'), 'Variant card renders print, check, and collapsible solution buttons');
+assert(!varPendingHtml.includes('x₁ = 2, x₂ = 4') && !varPendingHtml.includes('移项提公因式得'), 'Variant card hides reference answer and steps by default so student tries first');
+
+panel.openReceiptModal(S.d.variants.var_test_01, '');
+const rcpHtml = element('#receiptModalBody').innerHTML;
+assert(element('#receiptModal').hidden === false && rcpHtml.includes('AI学伴 · 变式练习') && rcpHtml.includes('放回台灯下自动识别批改'), 'Receipt modal opens with monochrome slip header and lamp instructions');
+assert(!rcpHtml.includes('x₁ = 2, x₂ = 4') && !rcpHtml.includes('移项提公因式得'), 'Receipt slip never leaks answer or solution steps');
+panel.closeReceiptModal();
+assert(element('#receiptModal').hidden === true, 'closeReceiptModal hides modal');
+
+panel.toggleVariantSolution('var_test_01');
+assert(element('#pBody').innerHTML.includes('x₁ = 2, x₂ = 4') && element('#pBody').innerHTML.includes('移项提公因式得'), 'Expanding 查看参考解答 reveals answer and solution steps');
+
+applyServerEvent(S.d, {
+  type: 'variant.updated',
+  variant_id: 'var_test_01',
+  status: 'right',
+  student_answer: '2, 4',
+  mastery_before: 41,
+  mastery_after: 73,
+});
+panel.render();
+const varRightHtml = element('#pBody').innerHTML;
+assert(varRightHtml.includes('已答对 · 掌握度上升') && varRightHtml.includes('41% → 73%'), 'variant.updated updates status pill and renders mastery gain');
+
+print('Frontend modules loaded; 61 state and rendering regression checks passed.');

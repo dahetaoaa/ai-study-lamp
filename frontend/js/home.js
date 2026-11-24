@@ -845,6 +845,7 @@ export function createHomeAndGraph(app) {
       || evType === 'question.verdict'
       || evType === 'note.evaluated'
       || evType === 'mistakes.updated'
+      || evType === 'variant.updated'
       || evType === 'session.snapshot'
     ) {
       loadOverview();

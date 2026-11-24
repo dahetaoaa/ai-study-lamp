@@ -1,7 +1,7 @@
 // 右栏：未选题 = 批改进度 + 台灯动态 + 全局对话；选中题 = 原文卡片 / 题干 / 识别原文 / 判定 / 流式讲解 / 板书 / 追问对话。
 // 底部输入框与语音状态条。流式文本（讲解、对话气泡）走增量更新，不整栏重绘。
 
-import { S, thread, viewStatus, captureStats, capturesInOrder } from './store.js';
+import { S, thread, viewStatus, captureStats, capturesInOrder, variantsForQuestion, applyServerEvent } from './store.js';
 import { $, $$, esc, rich, tex, plain, subjectName, RM } from './util.js';
 
 const IC = {
@@ -159,6 +159,294 @@ export function createPanel(app) {
       steps.map((b, i) => `<div class="bd"><span class="n">${i + 1}</span><span class="m">${b.latex ? tex(b.latex) : rich(b.text || '')}</span><span class="l">${esc(b.label || '')}</span></div>`).join('') + '</div></section>';
   }
 
+  /* ---------- 同考点变式练习与热敏小票弹窗 ---------- */
+  const genBusy = new Set();
+  const checkBusy = new Set();
+  const draftAnswers = new Map();
+
+  function optLetterOf(opt, idx) {
+    const m = /^\s*([A-Ha-h])(?:[\s.、．:：)）]|$)/.exec(String(opt || ''));
+    return m ? m[1].toUpperCase() : String.fromCharCode(65 + idx);
+  }
+
+  function verifiedBadgeText(v) {
+    const mode = String(v.verified_by || '');
+    if (mode === 'sympy+dual_llm') return 'SymPy + 双检验算通过';
+    if (mode === 'sympy') return 'SymPy 验算通过';
+    return '双检验算通过';
+  }
+
+  function variantStatusMeta(v) {
+    if (v.status === 'right') return { cls: 'ok', text: '已答对 · 掌握度上升' };
+    if (v.status === 'wrong') return { cls: 'wrong', text: '待订正' };
+    return { cls: 'pending', text: '待练习' };
+  }
+
+  function variantCardHTML(v, idx) {
+    const vid = v.variant_id;
+    const st = variantStatusMeta(v);
+    const vBadge = verifiedBadgeText(v);
+    const solOpen = Boolean(S.ui.varSolOpen && S.ui.varSolOpen.has(vid));
+    const draft = draftAnswers.has(vid) ? draftAnswers.get(vid) : (v.student_answer || '');
+    const busy = checkBusy.has(vid);
+    const isChoice = v.qtype === 'choice' && Array.isArray(v.options) && v.options.length > 0;
+
+    const optsHTML = isChoice
+      ? `<div class="var-opts">${v.options.map((o, i) => {
+          const letCode = optLetterOf(o, i);
+          const picked = String(draft || '').trim().toUpperCase() === letCode;
+          const isRightPick = v.status === 'right' && String(v.student_answer || '').toUpperCase() === letCode;
+          const isWrongPick = v.status === 'wrong' && String(v.student_answer || '').toUpperCase() === letCode;
+          const stateCls = isRightPick ? ' right' : isWrongPick ? ' wrong' : picked ? ' picked' : '';
+          return `<button type="button" class="var-opt-btn${stateCls}" data-var-choice="${esc(vid)}" data-opt="${esc(letCode)}"${busy ? ' disabled' : ''}>${rich(o)}</button>`;
+        }).join('')}</div>`
+      : '';
+
+    const inlineInputHTML = isChoice
+      ? ''
+      : `<input type="text" class="var-in" data-var-input="${esc(vid)}" value="${esc(draft)}" placeholder="输入答案，如 2, 4（也可打印后放回台灯批改）" aria-label="输入变式题答案"${busy ? ' disabled' : ''}>`;
+
+    let feedbackHTML = '';
+    if (v.status === 'right') {
+      const mGain = (typeof v.mastery_before === 'number' && typeof v.mastery_after === 'number' && v.mastery_after > v.mastery_before)
+        ? ` · 节点掌握度 ${v.mastery_before}% → ${v.mastery_after}%`
+        : '';
+      feedbackHTML = `<div class="var-fb ok">回答正确（作答：${esc(v.student_answer || draft)}）${esc(mGain)}</div>`;
+    } else if (v.status === 'wrong') {
+      feedbackHTML = `<div class="var-fb wrong">作答「${esc(v.student_answer || draft)}」尚不正确，请结合防错提示再试一次，或展开参考解答核对。</div>`;
+    }
+
+    const stepsList = Array.isArray(v.solution_steps) ? v.solution_steps : [];
+    const solBodyHTML = solOpen
+      ? `<div class="var-sol-body">` +
+        `<div class="var-ans-line"><span>参考答案：</span><strong>${rich(v.answer_display || v.answer || '')}</strong></div>` +
+        (stepsList.length
+          ? `<ol class="var-steps">${stepsList.map((s) => `<li>${rich(s)}</li>`).join('')}</ol>`
+          : '') +
+        `</div>`
+      : '';
+
+    return `<article class="var-card" data-vid="${esc(vid)}">` +
+      `<div class="var-top">` +
+        `<span class="var-idx">变式 ${idx + 1}</span>` +
+        `<span class="var-badge">${esc(vBadge)}</span>` +
+        `<span class="var-status ${st.cls}">${esc(st.text)}</span>` +
+      `</div>` +
+      (v.trap_note ? `<div class="var-trap">防错提示：${rich(v.trap_note)}</div>` : '') +
+      `<div class="var-stem">${rich(v.stem || '')}</div>` +
+      optsHTML +
+      feedbackHTML +
+      `<div class="var-check-row">${inlineInputHTML}` +
+        `<button type="button" class="mini on" data-var-check="${esc(vid)}"${busy ? ' disabled' : ''}>${busy ? '核对中…' : '核对答案'}</button>` +
+        `<button type="button" class="mini" data-var-print="${esc(vid)}">打印小票</button>` +
+        `<button type="button" class="mini var-sol-btn" data-var-sol="${esc(vid)}" aria-expanded="${solOpen}">查看参考解答 ${solOpen ? '▴' : '▾'}</button>` +
+      `</div>` +
+      solBodyHTML +
+    `</article>`;
+  }
+
+  function variantSectionHTML(q) {
+    if (!q || q.qtype === 'listening' || q.qtype === 'writing') return '';
+    const v = viewStatus(q);
+    const list = variantsForQuestion(q.question_uid, q);
+    if (!['wrong', 'right', 'blank'].includes(v) && !list.length) return '';
+
+    const isGenerating = genBusy.has(q.question_uid);
+    const isWrong = v === 'wrong';
+    const btnCls = isWrong ? 'var-gen-btn primary' : 'var-gen-btn';
+    const btnLabel = isGenerating
+      ? '正在生成并验算变式题…'
+      : list.length
+        ? '再出一道同考点变式题'
+        : '生成同考点变式题';
+
+    return `<section class="blk var-blk" id="varBlk">` +
+      `<div class="blk-h"><span>变式巩固练习</span><span class="r">小票手写回拍 / 屏幕秒核</span></div>` +
+      `<div class="var-head-act">` +
+        `<button type="button" class="${btnCls}" data-var-gen="${esc(q.question_uid)}"${isGenerating ? ' disabled' : ''}>${esc(btnLabel)}</button>` +
+        (isWrong && !list.length ? `<span class="var-hint">保留相同易错陷阱 · 经 SymPy / 双模型验算通过后出题</span>` : '') +
+      `</div>` +
+      (list.length ? `<div class="var-list">${list.map(variantCardHTML).join('')}</div>` : '') +
+    `</section>`;
+  }
+
+  function openReceiptModal(variant, receiptText = '') {
+    const modal = $('#receiptModal');
+    const paper = $('#receiptModalBody');
+    if (!modal || !paper || !variant) return;
+    const vBadge = verifiedBadgeText(variant);
+    const subj = variant.subject === 'en' ? '初中英语' : '初中数学';
+    const opts = Array.isArray(variant.options) && variant.options.length
+      ? `<div class="rcp-opts">${variant.options.map((o) => `<div class="rcp-opt">${rich(o)}</div>`).join('')}</div>`
+      : '';
+    const lineCount = variant.qtype === 'choice' ? 3 : 5;
+    const lines = Array.from({ length: lineCount }, () => '<div class="rcp-line"></div>').join('');
+
+    paper.innerHTML =
+      `<div class="rcp-header">` +
+        `<div class="rcp-brand">AI学伴 · 变式练习</div>` +
+        `<div class="rcp-meta"><span>学科：${esc(subj)}</span><span>考点：${esc(variant.tag || '核心考点')}</span></div>` +
+        `<div class="rcp-meta"><span>校验：${esc(vBadge)}</span><span class="num">单号：${esc(variant.variant_id || '')}</span></div>` +
+      `</div>` +
+      `<div class="rcp-divider"></div>` +
+      `<div class="rcp-stem">1. ${rich(variant.stem || '')}</div>` +
+      opts +
+      `<div class="rcp-work">` +
+        `<div class="rcp-work-lbl">手写作答区（请写出关键步骤或选项）：</div>` +
+        lines +
+      `</div>` +
+      `<div class="rcp-divider"></div>` +
+      `<div class="rcp-foot">写完后直接放回台灯下自动识别批改 · 更新知识图谱掌握度</div>` +
+      (receiptText ? `<pre class="rcp-raw" hidden>${esc(receiptText)}</pre>` : '');
+
+    modal.hidden = false;
+  }
+
+  function closeReceiptModal() {
+    const modal = $('#receiptModal');
+    if (modal) modal.hidden = true;
+  }
+
+  async function generateVariant(uid) {
+    const q = S.d.questions[uid];
+    if (!q || genBusy.has(uid)) return null;
+    genBusy.add(uid);
+    render();
+    try {
+      if (S.mock || typeof fetch !== 'function') {
+        const cap = S.d.captures[q.capture_id] || {};
+        const isEn = cap.subject === 'en';
+        const mockVar = {
+          variant_id: 'var_mock_' + Math.random().toString(36).slice(2, 8),
+          source_question_uid: uid,
+          subject: isEn ? 'en' : 'math',
+          qtype: isEn ? 'choice' : 'fill',
+          stem: isEn
+            ? 'The kite ____ of bamboo and paper in Weifang every spring.'
+            : '解方程：$(x - 3)^2 = 2(x - 3)$',
+          options: isEn ? ['A. makes', 'B. is made', 'C. made', 'D. was making'] : [],
+          answer: isEn ? 'B' : '3, 5',
+          answer_display: isEn ? 'B. is made' : 'x₁ = 3, x₂ = 5',
+          solution_steps: isEn
+            ? ['主语 kite 与 make 为被动关系，且 every spring 表经常性动作，用一般现在时被动语态 is made。']
+            : ['移项得 $(x - 3)^2 - 2(x - 3) = 0$', '提公因式得 $(x - 3)(x - 5) = 0$', '解得 $x_1 = 3,\\; x_2 = 5$'],
+          trap_note: isEn ? '注意判断主被动关系与一般现在时标志词。' : '切勿在方程两边同除以 $(x - 3)$，防止漏掉根 $x = 3$。',
+          tag: q.tag || (isEn ? '一般现在时的被动语态' : '因式分解法'),
+          verified: true,
+          verified_by: isEn ? 'dual_llm' : 'sympy',
+          verification_detail: isEn ? '独立双检模型盲解一致：B' : 'SymPy 实数根集验算通过：{3, 5}',
+          printed: false,
+          status: 'pending',
+          created_at: Date.now() / 1000,
+        };
+        applyServerEvent(S.d, { type: 'variant.created', variant: mockVar });
+        return mockVar;
+      }
+      const r = await fetch('api/variants/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question_uid: uid }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        app.toast?.(data.detail || '变式题生成失败，请重试', 'alert');
+        return null;
+      }
+      if (data.variant) applyServerEvent(S.d, { type: 'variant.created', variant: data.variant });
+      return data.variant || null;
+    } catch {
+      app.toast?.('网络异常，变式题生成失败', 'alert');
+      return null;
+    } finally {
+      genBusy.delete(uid);
+      render();
+    }
+  }
+
+  async function printVariant(vid) {
+    const v = S.d.variants?.[vid];
+    if (!v) return null;
+    if (S.mock || typeof fetch !== 'function') {
+      const updated = { ...v, printed: true, print_mode: 'browser_receipt' };
+      applyServerEvent(S.d, { type: 'variant.updated', variant: updated });
+      openReceiptModal(updated, '');
+      render();
+      return { mode: 'browser_receipt', printed: false };
+    }
+    try {
+      const r = await fetch(`api/variants/${encodeURIComponent(vid)}/print`, { method: 'POST' });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        app.toast?.(data.detail || '小票生成失败', 'alert');
+        return null;
+      }
+      if (data.variant) applyServerEvent(S.d, { type: 'variant.updated', variant: data.variant });
+      if (data.mode === 'thermal' && data.printed) {
+        app.toast?.('已通过热敏打印机输出变式小票', 'ok');
+      } else {
+        openReceiptModal(data.variant || v, data.receipt_text || '');
+      }
+      render();
+      return data;
+    } catch {
+      openReceiptModal(v, '');
+      return { mode: 'browser_receipt', printed: false };
+    }
+  }
+
+  async function checkVariant(vid, rawAnswer) {
+    const v = S.d.variants?.[vid];
+    if (!v || checkBusy.has(vid)) return null;
+    const ans = String(rawAnswer !== undefined ? rawAnswer : (draftAnswers.get(vid) ?? '')).trim();
+    if (!ans) {
+      app.toast?.('请先选择或输入你的答案', 'alert');
+      return null;
+    }
+    draftAnswers.set(vid, ans);
+    checkBusy.add(vid);
+    render();
+    try {
+      if (S.mock || typeof fetch !== 'function') {
+        const ok = ans.toUpperCase() === String(v.answer || '').trim().toUpperCase();
+        const updated = {
+          ...v,
+          status: ok ? 'right' : 'wrong',
+          student_answer: ans,
+          mastery_before: 68,
+          mastery_after: ok ? 85 : 68,
+        };
+        applyServerEvent(S.d, { type: 'variant.updated', variant: updated });
+        return updated;
+      }
+      const r = await fetch(`api/variants/${encodeURIComponent(vid)}/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_answer: ans }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        app.toast?.(data.detail || '答案核对失败', 'alert');
+        return null;
+      }
+      if (data.variant) applyServerEvent(S.d, { type: 'variant.updated', variant: data.variant });
+      if (data.correct) app.toast?.(`变式题回答正确 · ${v.tag || '当前考点'} 掌握度上升`, 'ok');
+      return data;
+    } catch {
+      app.toast?.('网络异常，核对失败', 'alert');
+      return null;
+    } finally {
+      checkBusy.delete(vid);
+      render();
+    }
+  }
+
+  function toggleVariantSolution(vid) {
+    S.ui.varSolOpen = S.ui.varSolOpen || new Set();
+    if (S.ui.varSolOpen.has(vid)) S.ui.varSolOpen.delete(vid);
+    else S.ui.varSolOpen.add(vid);
+    render();
+  }
+
   /* ---------- 对话 ---------- */
   function msgHTML(m) {
     if (m.role === 'user') {
@@ -196,7 +484,7 @@ export function createPanel(app) {
         (evs.length ? `<ol class="tl" id="tl">${evs.map((e, i) => evHTML(e, i === 0 && S.ui.freshEvent === e.id)).join('')}</ol>` : '<p class="muted">台灯已就绪。把作业纸放到台灯下就会自动开始。</p>') + '</section>';
       if (thread('all').length || S.ui.pending.some((p) => p.key === 'all')) h += threadHTML('all');
     } else {
-      h += passageHTML(q) + stemHTML(q) + ocrHTML(q) + verdictHTML(q) + diagHTML(q) + explainHTML(q) + boardHTML(q.board_steps) + threadHTML(q.question_uid);
+      h += passageHTML(q) + stemHTML(q) + ocrHTML(q) + verdictHTML(q) + diagHTML(q) + explainHTML(q) + boardHTML(q.board_steps) + variantSectionHTML(q) + threadHTML(q.question_uid);
     }
     S.ui.freshEvent = null;
     body.innerHTML = h;
@@ -317,6 +605,55 @@ export function createPanel(app) {
     if (d.open) S.ui.passageOpen.add(d.dataset.pid); else S.ui.passageOpen.delete(d.dataset.pid);
   }, true);
 
+  body.addEventListener('input', (e) => {
+    const inp = e.target.closest?.('[data-var-input]');
+    if (!inp) return;
+    draftAnswers.set(inp.dataset.varInput, inp.value);
+  });
+  body.addEventListener('keydown', (e) => {
+    const inp = e.target.closest?.('[data-var-input]');
+    if (!inp || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    checkVariant(inp.dataset.varInput, inp.value);
+  });
+  body.addEventListener('click', (e) => {
+    const genBtn = e.target.closest?.('[data-var-gen]');
+    if (genBtn) { generateVariant(genBtn.dataset.varGen); return; }
+    const choiceBtn = e.target.closest?.('[data-var-choice]');
+    if (choiceBtn) {
+      checkVariant(choiceBtn.dataset.varChoice, choiceBtn.dataset.opt);
+      return;
+    }
+    const checkBtn = e.target.closest?.('[data-var-check]');
+    if (checkBtn) {
+      const vid = checkBtn.dataset.varCheck;
+      const inp = body.querySelector?.(`[data-var-input="${vid}"]`);
+      checkVariant(vid, inp && typeof inp.value === 'string' && inp.value ? inp.value : draftAnswers.get(vid));
+      return;
+    }
+    const printBtn = e.target.closest?.('[data-var-print]');
+    if (printBtn) { printVariant(printBtn.dataset.varPrint); return; }
+    const solBtn = e.target.closest?.('[data-var-sol]');
+    if (solBtn) { toggleVariantSolution(solBtn.dataset.varSol); }
+  });
+
+  const receiptModal = $('#receiptModal');
+  $('#btnReceiptClose')?.addEventListener('click', closeReceiptModal);
+  $('#btnReceiptBrowserPrint')?.addEventListener('click', () => {
+    if (typeof window !== 'undefined' && typeof window.print === 'function') window.print();
+  });
+  receiptModal?.addEventListener('click', (e) => {
+    if (e.target === receiptModal) closeReceiptModal();
+  });
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && receiptModal && !receiptModal.hidden) {
+        e.stopPropagation();
+        closeReceiptModal();
+      }
+    });
+  }
+
   // 麦克风：免提模式点按开关；按住说模式按下/松开
   const down = (e) => {
     if (S.d.mode?.voice_mode !== 'ptt' || (e.button !== undefined && e.button > 0)) return;
@@ -331,5 +668,18 @@ export function createPanel(app) {
   mic.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') up(); });
   mic.addEventListener('click', () => { if (S.d.mode?.voice_mode === 'vad') app.toggleMic(); else if (app.micSupport() !== 'ok') app.toast(hint.textContent || '麦克风不可用', 'alert'); });
 
-  return { render, head, explainDelta, chatUpdate, chatAdded, composer };
+  return {
+    render,
+    head,
+    explainDelta,
+    chatUpdate,
+    chatAdded,
+    composer,
+    generateVariant,
+    printVariant,
+    checkVariant,
+    toggleVariantSolution,
+    openReceiptModal,
+    closeReceiptModal,
+  };
 }

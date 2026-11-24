@@ -39,6 +39,7 @@ class Session:
             "recording": {"enabled": self.settings.recording_enabled, "active": False, "status": "idle"},
             "captures": {},
             "questions": {},
+            "variants": {},
             "notes": {},
             "active_note_id": None,
             "mistakes_review": {
@@ -161,6 +162,19 @@ class Session:
                 d["turn_seq"] = event["turn_seq"]
         elif typ == "mistakes.updated":
             d["mistakes_review"] = {k: v for k, v in event.items() if k != "type"}
+        elif typ in ("variant.created", "variant.updated"):
+            payload = (
+                dict(event["variant"])
+                if isinstance(event.get("variant"), dict)
+                else {k: v for k, v in event.items() if k != "type"}
+            )
+            vid = payload.get("variant_id") or event.get("variant_id")
+            if vid:
+                variants = d.setdefault("variants", {})
+                if vid in variants:
+                    variants[vid].update(payload)
+                else:
+                    variants[vid] = payload
         elif typ == "companion.state":
             d["companion"] = {
                 **default_companion_state(self.settings),

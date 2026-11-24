@@ -3087,6 +3087,152 @@
   }
 }
 
+/* =========================================================================
+   变式练习热敏小票预览弹窗 + 浏览器纯净打印 (@media print)
+   ========================================================================= */
+.receipt-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(18, 18, 17, 0.52);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.receipt-dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+  color: #111111;
+  border: 1px solid #1F1F1F;
+  overflow: hidden;
+}
+.receipt-modal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #F6F5F2;
+  border-bottom: 1px solid #DCDAD3;
+}
+.receipt-modal-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #1F1F1F;
+}
+.receipt-modal-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+.receipt-modal-actions .mini {
+  border-radius: 0;
+  color: #1F1F1F;
+  border-color: #8C8A82;
+  background: #FFFFFF;
+}
+.receipt-modal-actions .mini.on {
+  background: #1F1F1F;
+  color: #FFFFFF;
+  border-color: #1F1F1F;
+}
+.receipt-paper {
+  overflow: auto;
+  padding: 20px 22px 24px;
+  background: #FFFFFF;
+  color: #000000;
+  font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.rcp-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rcp-brand {
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding-bottom: 4px;
+}
+.rcp-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: #333333;
+}
+.rcp-divider {
+  margin: 12px 0;
+  border-top: 1.5px dashed #111111;
+}
+.rcp-stem {
+  font-size: 0.96rem;
+  line-height: 1.7;
+  color: #000000;
+  margin-bottom: 8px;
+}
+.rcp-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
+  font-size: 0.88rem;
+}
+.rcp-work {
+  margin-top: 14px;
+}
+.rcp-work-lbl {
+  font-size: 0.78rem;
+  color: #333333;
+  margin-bottom: 6px;
+}
+.rcp-line {
+  height: 30px;
+  border-bottom: 1px dotted #666666;
+}
+.rcp-foot {
+  text-align: center;
+  font-size: 0.75rem;
+  color: #333333;
+}
+
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .shell,
+  .toast,
+  .receipt-modal-bar {
+    display: none !important;
+  }
+  .receipt-modal:not([hidden]) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+  }
+  .receipt-dialog {
+    width: 72mm !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    margin: 0 auto !important;
+    border: 0 !important;
+  }
+  .receipt-paper {
+    overflow: visible !important;
+    padding: 4mm 2mm !important;
+  }
+}
+
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;

@@ -324,6 +324,12 @@ function handleEvent(ev) {
       mistakesView.onEvent(ev);
       home.onSessionUpdated(t);
       return;
+    case 'variant.created':
+    case 'variant.updated':
+      applyServerEvent(S.d, ev);
+      renderPanel();
+      home.onSessionUpdated(t);
+      return;
     case 'companion.state':
       applyServerEvent(S.d, ev);
       home.onSessionUpdated(t);

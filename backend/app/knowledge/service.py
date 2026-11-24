@@ -21,7 +21,7 @@ def _load_json(name: str) -> dict[str, Any]:
 # 将试卷题目的考点 tag 映射到知识图谱节点，实现批改结果实时联动知识图谱掌握度！
 MATH_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
     (("一元二次方程的定义", "一元二次方程的根"), "21.1"),
-    (("直接开平方法", "配方法"), "21.2.1"),
+    (("直接开平方法", "配方法", "平方根"), "21.2.1"),
     (("判别式", "公式法"), "21.2.2"),
     (("因式分解法", "一元二次方程的解法"), "21.2.3"),
     (("韦达定理", "根与系数的关系"), "21.2.4"),
@@ -37,6 +37,8 @@ MATH_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
     (("反比例函数",), "26.1"),
     (("相似", "位似"), "27.2"),
     (("三角函数", "解直角三角形"), "28.1"),
+    (("一元二次方程", "丢根", "求根", "解方程"), "21.2.3"),
+    (("二次函数", "抛物线"), "22.1"),
 ]
 
 EN_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
@@ -44,7 +46,7 @@ EN_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
     (("感叹句", "宾语从句引导词", "if 引导宾语从句", "节日"), "en_9_u2"),
     (("礼貌问路", "宾语从句语序", "疑问词+不定式", "校园场所"), "en_9_u3"),
     (("used to",), "en_9_u4"),
-    (("被动语态", "一般现在时的被动", "传统非遗", "文化介绍"), "en_9_u5"),
+    (("被动语态", "一般现在时的被动", "传统非遗", "文化介绍", "made of", "made from"), "en_9_u5"),
     (("一般过去时的被动",), "en_9_u6"),
     (("情态动词",), "en_9_u7"),
     (("定语从句",), "en_9_u9"),
@@ -56,6 +58,8 @@ EN_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
     (("不定代词",), "en_8a_u1"),
     (("there be", "方位介词"), "en_7b_u8"),
     (("动名词", "动词不定式"), "en_8b_u2"),
+    (("被动",), "en_9_u5"),
+    (("宾语从句",), "en_9_u2"),
 ]
 
 
@@ -338,19 +342,25 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
     if not session_data:
         return graph
 
-    # 融合当前会话实时批改题目，动态反映“今天刚做过哪些题、对错如何”
+    # 融合当前会话实时批改题目与变式巩固练习，动态反映“今天刚做过哪些题、对错如何、掌握度提升”
     captures = session_data.get("captures", {})
     questions = session_data.get("questions", {})
+    variants = session_data.get("variants", {})
     node_records: dict[str, dict[str, Any]] = {}
+    counted_variant_ids: set[str] = set()
+
     for q in questions.values():
         cap = captures.get(q.get("capture_id"), {})
-        q_sub = cap.get("subject")
+        q_sub = cap.get("subject") or q.get("subject")
         if q_sub != subject:
             continue
         node_key = match_question_node(subject, q.get("tag"))
         if not node_key:
             continue
-        rec = node_records.setdefault(node_key, {"total": 0, "right": 0, "wrong": 0, "questions": []})
+        rec = node_records.setdefault(
+            node_key,
+            {"total": 0, "right": 0, "wrong": 0, "variant_right": 0, "questions": []},
+        )
         status = q.get("status")
         if status in ("right", "wrong", "blank"):
             rec["total"] += 1
@@ -358,6 +368,15 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
                 rec["right"] += 1
             elif status == "wrong":
                 rec["wrong"] += 1
+            vid = str(q.get("variant_id") or "")
+            if not vid:
+                bqid = str(q.get("bank_question_id") or "")
+                if bqid.startswith("var_"):
+                    vid = bqid
+            if vid:
+                counted_variant_ids.add(vid)
+                if status == "right":
+                    rec["variant_right"] += 1
             rec["questions"].append(
                 {
                     "question_uid": q.get("question_uid"),
@@ -367,9 +386,43 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
                 }
             )
 
+    default_anchor = "21.2.3" if subject == "math" else "en_9_u5"
+    for v in variants.values() if isinstance(variants, dict) else []:
+        if not isinstance(v, dict) or v.get("subject") != subject:
+            continue
+        v_status = v.get("status")
+        if v_status not in ("right", "wrong"):
+            continue
+        node_key = match_question_node(subject, v.get("tag")) or default_anchor
+        rec = node_records.setdefault(
+            node_key,
+            {"total": 0, "right": 0, "wrong": 0, "variant_right": 0, "questions": []},
+        )
+        vid = str(v.get("variant_id") or "")
+        if vid and vid in counted_variant_ids:
+            # 台灯回拍已计入 questions 统计，这里仅确保变式攻克标记已记录，不重复累加题数
+            if v_status == "right" and rec["variant_right"] == 0:
+                rec["variant_right"] = 1
+            continue
+        rec["total"] += 1
+        if v_status == "right":
+            rec["right"] += 1
+            rec["variant_right"] += 1
+        else:
+            rec["wrong"] += 1
+        rec["questions"].append(
+            {
+                "question_uid": vid,
+                "no": "变式",
+                "status": v_status,
+                "tag": v.get("tag"),
+            }
+        )
+
     if subject == "math" and node_records:
         for b in graph["books"]:
             for ch in b["chapters"]:
+                ch_changed = False
                 for sec in ch["sections"]:
                     rec = node_records.get(sec["code"])
                     if rec:
@@ -378,8 +431,20 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
                         if sec["status"] == "locked":
                             sec["status"] = "learning"
                         if rec["total"]:
+                            base_m = sec["mastery"]
                             acc = round(rec["right"] * 100 / rec["total"])
-                            sec["mastery"] = round(sec["mastery"] * 0.6 + acc * 0.4) if sec["mastery"] else acc
+                            blended = round(base_m * 0.6 + acc * 0.4) if base_m else acc
+                            v_right = rec.get("variant_right", 0)
+                            if v_right > 0:
+                                blended = min(100, max(blended + 6 * v_right, base_m + 5 * v_right))
+                            sec["mastery"] = max(0, min(100, blended))
+                            ch_changed = True
+                if ch_changed and ch.get("sections"):
+                    lit_secs = [s for s in ch["sections"] if s["status"] in ("mastered", "learning") or s.get("mastery", 0) > 0]
+                    if lit_secs:
+                        ch["mastery"] = round(sum(s["mastery"] for s in lit_secs) / len(lit_secs))
+                        if ch.get("num") == 21:
+                            graph["current"]["chapter_mastery"] = ch["mastery"]
     elif subject == "en" and node_records:
         for b in graph["books"]:
             for u in b["units"]:
@@ -390,10 +455,50 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
                     if u["status"] == "locked":
                         u["status"] = "learning"
                     if rec["total"]:
+                        base_m = u["mastery"]
                         acc = round(rec["right"] * 100 / rec["total"])
-                        u["mastery"] = round(u["mastery"] * 0.6 + acc * 0.4) if u["mastery"] else acc
+                        blended = round(base_m * 0.6 + acc * 0.4) if base_m else acc
+                        v_right = rec.get("variant_right", 0)
+                        if v_right > 0:
+                            blended = min(100, max(blended + 6 * v_right, base_m + 5 * v_right))
+                        u["mastery"] = max(0, min(100, blended))
+                        if u["unit_id"] == graph["current"].get("unit_id"):
+                            graph["current"]["unit_mastery"] = u["mastery"]
 
     return graph
+
+
+def get_node_mastery(
+    subject: str,
+    tag: str | None,
+    session_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """查询指定学科与考点对应的知识图谱节点及其当前掌握度。"""
+    subj = "en" if subject == "en" else "math"
+    node_key = match_question_node(subj, tag) or ("en_9_u5" if subj == "en" else "21.2.3")
+    graph = get_subject_graph(subj, session_data)
+    if subj == "math":
+        for b in graph["books"]:
+            for ch in b["chapters"]:
+                for sec in ch["sections"]:
+                    if sec["code"] == node_key:
+                        return {
+                            "node_key": node_key,
+                            "title": sec.get("title", ""),
+                            "mastery": int(sec.get("mastery", 0)),
+                            "status": sec.get("status", "learning"),
+                        }
+    else:
+        for b in graph["books"]:
+            for u in b["units"]:
+                if u["unit_id"] == node_key:
+                    return {
+                        "node_key": node_key,
+                        "title": u.get("title", ""),
+                        "mastery": int(u.get("mastery", 0)),
+                        "status": u.get("status", "learning"),
+                    }
+    return {"node_key": node_key, "title": "", "mastery": 0, "status": "learning"}
 
 
 def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str, Any]:

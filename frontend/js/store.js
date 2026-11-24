@@ -104,6 +104,7 @@ export function emptyData() {
     selected_question_uid: null,
     captures: {},
     questions: {},
+    variants: {},
     notes: {},
     active_note_id: null,
     mistakes_review: { items: [], due_count: 0, active_count: 0, mastered_count: 0, freshness_pct: 100 },
@@ -182,6 +183,13 @@ export function applyServerEvent(d, ev) {
     if (typeof ev.turn_seq === 'number') d.turn_seq = ev.turn_seq;
   } else if (typ === 'mistakes.updated') {
     d.mistakes_review = omit(ev, 'type');
+  } else if (typ === 'variant.created' || typ === 'variant.updated') {
+    d.variants = d.variants || {};
+    const payload = ev.variant && typeof ev.variant === 'object' ? { ...ev.variant } : omit(ev, 'type');
+    const vid = payload.variant_id || ev.variant_id;
+    if (vid) {
+      d.variants[vid] = d.variants[vid] ? { ...d.variants[vid], ...payload } : payload;
+    }
   } else if (typ === 'companion.state') {
     d.companion = { ...defaultCompanion(), ...(d.companion || {}), ...omit(ev, 'type') };
   } else if (typ === 'companion.alert') {
@@ -316,4 +324,19 @@ export function notesInOrder() {
 export function latestEvaluatedNote() {
   const done = notesInOrder().filter((n) => n && n.status === 'done' && typeof n.score === 'number');
   return done.length ? done[done.length - 1] : null;
+}
+
+export function variantsForQuestion(uid, q = null) {
+  if (!uid && !q) return [];
+  const question = q || (uid ? S.d.questions?.[uid] : null);
+  const targetUid = uid || question?.question_uid || '';
+  const baseUid = String(targetUid).split('@')[0];
+  const directVid = question?.variant_id || (String(question?.bank_question_id || '').startsWith('var_') ? question.bank_question_id : '');
+  return Object.values(S.d.variants || {}).filter((v) => {
+    if (!v || !v.variant_id) return false;
+    if (directVid && v.variant_id === directVid) return true;
+    if (targetUid && v.source_question_uid === targetUid) return true;
+    if (baseUid && v.source_question_uid && String(v.source_question_uid).split('@')[0] === baseUid) return true;
+    return false;
+  });
 }

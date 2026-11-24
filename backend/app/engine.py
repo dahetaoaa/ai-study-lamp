@@ -22,6 +22,8 @@ from app.grading.judge import (
     local_bank_verdict,
     reconcile_verdict,
 )
+from app.grading.variant import check_variant_answer, parse_answer_roots
+from app.knowledge.service import get_node_mastery
 from app.notes import (
     NOTE_EVAL_RESPONSE_FORMAT,
     blank_note_evaluation,
@@ -426,6 +428,8 @@ class Engine:
                         "passage_id": q.get("passage_id"),
                         "passage": q_passage,
                         "bank_matched": bool(q.get("bank_matched") or not cap.get("freeform")),
+                        "bank_question_id": q.get("bank_question_id", ""),
+                        "variant_id": q.get("variant_id", ""),
                         "status": "judging" if grade and q["type"] != "listening" else "idle",
                         "quad": q_quad,
                         "bbox": [
@@ -560,6 +564,106 @@ class Engine:
             if prefetcher is not None:
                 await prefetcher.close()
 
+    def _resolve_variant_for_question(self, question: dict, item: dict) -> tuple[str, dict]:
+        """检查当前批改题目是否对应会话中已注册的变式练习题；若命中但尚未补全答案，顺带从动态题库补齐。"""
+        variants = self.session.data.get("variants") or {}
+        if not variants:
+            return "", question
+
+        for cand in (
+            question.get("variant_id"),
+            item.get("variant_id"),
+            question.get("bank_question_id"),
+            question.get("id"),
+        ):
+            vid = str(cand or "").strip()
+            if vid and vid in variants:
+                return vid, question
+
+        if getattr(self.settings, "question_bank_enabled", True) and self.question_bank.entries:
+            hit = self.question_bank.lookup(question)
+            if hit is not None and hit.variant_id and hit.variant_id in variants:
+                enriched = enrich_question_from_bank(question, hit)
+                item["variant_id"] = hit.variant_id
+                item["bank_question_id"] = hit.question_id
+                if hit.tag and not item.get("tag"):
+                    item["tag"] = hit.tag
+                return hit.variant_id, enriched
+
+        explicit_src = str(question.get("source_question_uid") or question.get("variant_source_uid") or "").strip()
+        if explicit_src:
+            for vid, v_rec in reversed(list(variants.items())):
+                if v_rec.get("source_question_uid") == explicit_src:
+                    return vid, question
+
+        return "", question
+
+    async def apply_variant_outcome(
+        self,
+        variant_id: str,
+        status: str,
+        *,
+        student_answer: str = "",
+    ) -> dict:
+        """统一执行变式题判分后的状态落盘、WS广播、时间线提醒、知识图谱掌握度提升与错题遗忘曲线推进。"""
+        variants = self.session.data.get("variants") or {}
+        variant = variants.get(variant_id)
+        if not variant or status not in ("right", "wrong"):
+            return {}
+
+        subj = str(variant.get("subject") or "math")
+        tag = str(variant.get("tag") or "")
+        mastery_before = get_node_mastery(subj, tag, self.session.data)["mastery"]
+
+        updated = {
+            **variant,
+            "status": status,
+            "student_answer": str(student_answer or "").strip(),
+            "graded_at": round(time.time(), 2),
+        }
+        self.session.data.setdefault("variants", {})[variant_id] = updated
+        node_after = get_node_mastery(subj, tag, self.session.data)
+        mastery_after = node_after["mastery"]
+        updated["mastery_before"] = mastery_before
+        updated["mastery_after"] = mastery_after
+        updated["mastery_node_key"] = node_after["node_key"]
+
+        await self.session.emit({"type": "variant.updated", **updated, "variant": updated})
+
+        mistake_record = None
+        if status == "right":
+            tag_label = tag or "当前考点"
+            await self.session.timeline("ok", f"变式题判定正确 · {tag_label} 掌握度上升")
+            if self.mistakes is not None:
+                mid = str(variant.get("source_mistake_id") or "").strip()
+                if not mid and variant.get("source_question_uid"):
+                    src_q = self.session.data.get("questions", {}).get(variant["source_question_uid"])
+                    if src_q:
+                        found = await asyncio.to_thread(
+                            self.mistakes.find_mistake_for_question,
+                            src_q,
+                            subject=subj,
+                        )
+                        if found:
+                            mid = found["mistake_id"]
+                if mid and self.mistakes.get_mistake(mid) is not None:
+                    mistake_record = await asyncio.to_thread(
+                        self.mistakes.review,
+                        mid,
+                        "correct",
+                        user_answer=student_answer,
+                    )
+                    summary = await asyncio.to_thread(self.mistakes.summary_payload)
+                    await self.session.emit({"type": "mistakes.updated", **summary})
+
+        return {
+            "variant": updated,
+            "mastery_before": mastery_before,
+            "mastery_after": mastery_after,
+            "node": node_after,
+            "mistake_record": mistake_record,
+        }
+
     async def grade_question(self, cid, question, crop):
         cap = self.captures[cid]
         item = cap["items"][question["id"]]
@@ -571,7 +675,12 @@ class Engine:
                 crop.get("primary_area_index", 0), crop.get("ink_bbox"),
             ))
         question = {**question, "passage": item.get("passage", "")}
+        matched_variant_id, question = self._resolve_variant_for_question(question, item)
         uid = item["question_uid"]
+        if matched_variant_id and uid in self.session.data.get("questions", {}):
+            self.session.data["questions"][uid]["variant_id"] = matched_variant_id
+            if question.get("tag") and not self.session.data["questions"][uid].get("tag"):
+                self.session.data["questions"][uid]["tag"] = question["tag"]
         context = {"capture_id": cid, "question_uid": uid}
         raw, low, blank = "", False, crop["is_blank"]
         verdict_status = None
@@ -616,6 +725,7 @@ class Engine:
                     "model_answer": data.get("model_answer"),
                     "reference_display": reference,
                     "tag": question.get("tag", ""),
+                    "variant_id": matched_variant_id or "",
                     "mark_pos": item["mark_pos"],
                     "mark_quad": item.get("mark_quad"),
                     "primary_area_index": item.get("primary_area_index", 0),
@@ -625,7 +735,7 @@ class Engine:
                     "step_diagnosis": data.get("step_diagnosis"),
                 }
             )
-            if verdict_status == "wrong" and self.mistakes is not None:
+            if verdict_status == "wrong" and self.mistakes is not None and not matched_variant_id:
                 subj = (
                     self.session.data.get("captures", {}).get(cid, {}).get("subject")
                     or (cap["match"].template.paper.get("subject") if cap.get("match") else None)
@@ -646,6 +756,12 @@ class Engine:
                 recorded_mistake_id = rec["mistake_id"]
                 summary = await asyncio.to_thread(self.mistakes.summary_payload)
                 await self.session.emit({"type": "mistakes.updated", **summary})
+            if matched_variant_id and verdict_status in ("right", "wrong"):
+                await self.apply_variant_outcome(
+                    matched_variant_id,
+                    verdict_status,
+                    student_answer=data.get("student_display") or raw,
+                )
 
         prefetcher = cap.get("_active_prefetcher") or cap.get("prefetcher")
         handle = None
@@ -711,6 +827,29 @@ class Engine:
                     if use_bank
                     else None
                 )
+                if (
+                    bank_instant is None
+                    and use_bank
+                    and matched_variant_id
+                    and not blank
+                    and not low
+                    and raw.strip()
+                ):
+                    v_rec = (self.session.data.get("variants") or {}).get(matched_variant_id)
+                    if v_rec:
+                        chk = check_variant_answer(v_rec, raw)
+                        if chk["correct"] or (
+                            v_rec.get("subject") == "math"
+                            and parse_answer_roots(raw) is not None
+                            and parse_answer_roots(v_rec.get("answer")) is not None
+                        ):
+                            bank_instant = {
+                                "status": chk["status"],
+                                "model_answer": chk["model_answer"],
+                                "student_display": chk["student_display"],
+                                "error_note": chk["error_note"],
+                                "board_steps": [],
+                            }
                 if bank_instant is not None:
                     # 题库秒判路径：先 0ms 立即在画面上画出红勾/红叉，再用标准答案驱动云端真流式产出讲解。
                     await verdict(bank_instant, "bank")

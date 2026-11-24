@@ -397,6 +397,35 @@ class HomeworkMistakeStore:
         self._save()
         return self._decorate(rec, now_ts)
 
+    review = review_mistake
+
+    def find_mistake_for_question(
+        self,
+        question: dict[str, Any],
+        *,
+        subject: str | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any] | None:
+        """按题目去重键查找错题本中对应的错题记录（用于变式题做对后联动推进遗忘曲线复习阶段）。"""
+        stem = str(question.get("stem") or question.get("short_stem") or "").strip()
+        subj = normalize_subject(subject or question.get("subject"), stem)
+        opts_raw = question.get("options")
+        options = [str(o) for o in opts_raw if str(o).strip()] if isinstance(opts_raw, list) else []
+        qid = str(
+            question.get("id")
+            or question.get("template_question_id")
+            or question.get("question_uid")
+            or question.get("no")
+            or question.get("number")
+            or ""
+        )
+        key = build_mistake_key(subj, stem, question_id=qid, options=options)
+        mid = self._by_key.get(key)
+        if not mid or mid not in self._items:
+            return None
+        now_ts = float(now if now is not None else time.time())
+        return self._decorate(self._items[mid], now_ts)
+
     def get_mistake(self, mistake_id: str, *, now: float | None = None) -> dict[str, Any] | None:
         rec = self._items.get(mistake_id)
         if rec is None:

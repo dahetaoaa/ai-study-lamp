@@ -134,6 +134,29 @@ def infer_question_section(question: dict[str, Any], *, subject: str | None = No
     return "其他题型"
 
 
+def _norm_variant_stem(text: str) -> str:
+    """对动态注册的变式题题干做上标/下标/LaTeX 符号统一，兼容小票打印后 OCR 回读的格式差异。"""
+    s = str(text or "")
+    for sup, rep in (("²", "^2"), ("³", "^3"), ("⁴", "^4"), ("₁", "_1"), ("₂", "_2")):
+        s = s.replace(sup, rep)
+    s = unicodedata.normalize("NFKC", s)
+    s = re.sub(r"^\s*(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[.、](?!\d)|\(\d{1,3}\))\s*", "", s)
+    s = (
+        s.replace("$", "")
+        .replace("\\times", "*")
+        .replace("\\div", "/")
+        .replace("\\cdot", "*")
+        .replace("×", "*")
+        .replace("÷", "/")
+        .replace("·", "*")
+        .replace("−", "-")
+    )
+    s = re.sub(r"\\(?:left|right)\b", "", s)
+    s = re.sub(r"[_＿]{2,}", "_", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", s)
+
+
 @dataclass(frozen=True)
 class BankEntry:
     paper_id: str
@@ -152,6 +175,8 @@ class BankEntry:
     norm_full: str
     bigrams: frozenset[str]
     section: str = ""
+    variant_id: str = ""
+    source_question_uid: str = ""
 
 
 class QuestionBank:
@@ -210,6 +235,73 @@ class QuestionBank:
                     )
         return cls(entries)
 
+    def register_dynamic(self, entry: BankEntry | dict[str, Any]) -> BankEntry:
+        """将实时验算通过的变式题动态注入内存题库，学生放回台灯下即可毫秒识别复批。"""
+        if isinstance(entry, BankEntry):
+            bank_entry = entry
+        elif isinstance(entry, dict):
+            vid = str(entry.get("variant_id") or entry.get("question_id") or entry.get("id") or "").strip()
+            subject = str(entry.get("subject") or "math").strip().lower()
+            qtype = str(entry.get("qtype") or entry.get("type") or "fill").strip().lower()
+            stem = str(entry.get("stem") or "").strip()
+            opts_raw = entry.get("options")
+            opts = [str(o).strip() for o in opts_raw if str(o).strip()] if isinstance(opts_raw, list) else None
+            if opts == []:
+                opts = None
+            ref = entry.get("reference_answer") if entry.get("reference_answer") not in (None, "") else entry.get("answer", "")
+            disp = str(entry.get("answer_display") or ref or "").strip()
+            steps = entry.get("solution_steps")
+            analysis_parts: list[str] = []
+            if entry.get("analysis"):
+                analysis_parts.append(str(entry["analysis"]).strip())
+            elif isinstance(steps, list) and steps:
+                analysis_parts.append("；".join(str(s).strip() for s in steps if str(s).strip()))
+            if entry.get("trap_note"):
+                analysis_parts.append(f"易错提醒：{str(entry['trap_note']).strip()}")
+            analysis = "。".join(p for p in analysis_parts if p)
+
+            n_stem = _norm_bank_text(stem)
+            n_opts = _norm_bank_text(" ".join(opts)) if opts else ""
+            n_full = n_stem + n_opts
+            bank_entry = BankEntry(
+                paper_id=str(entry.get("paper_id") or "dynamic_variants"),
+                subject=subject,
+                question_id=vid or "dyn_q",
+                number=str(entry.get("number") or "变式"),
+                qtype=qtype,
+                stem=stem,
+                options=opts,
+                passage=str(entry.get("passage") or ""),
+                reference_answer=ref,
+                answer_display=disp,
+                tag=str(entry.get("tag") or ""),
+                analysis=analysis,
+                norm_stem=n_stem,
+                norm_full=n_full,
+                bigrams=frozenset(_char_bigrams(n_full)),
+                section=infer_question_section({"type": qtype, "tag": entry.get("tag") or ""}, subject=subject),
+                variant_id=vid,
+                source_question_uid=str(entry.get("source_question_uid") or ""),
+            )
+        else:
+            raise TypeError("entry 必须为 BankEntry 或 dict")
+
+        # 同 variant_id 重新注册时覆盖旧记录，防止题库重复冲突
+        if bank_entry.variant_id:
+            self.entries = [e for e in self.entries if e.variant_id != bank_entry.variant_id]
+            for subj_list in self._by_subject.values():
+                subj_list[:] = [e for e in subj_list if e.variant_id != bank_entry.variant_id]
+
+        self.entries.append(bank_entry)
+        self._by_subject.setdefault(bank_entry.subject, []).append(bank_entry)
+        return bank_entry
+
+    def clear_dynamic(self) -> None:
+        """清空会话级动态变式题条目，保留静态试卷模板题库。"""
+        self.entries = [e for e in self.entries if not e.variant_id]
+        for subj_list in self._by_subject.values():
+            subj_list[:] = [e for e in subj_list if not e.variant_id]
+
     def lookup(
         self,
         question: dict[str, Any],
@@ -220,7 +312,7 @@ class QuestionBank:
         """对无模板 OCR 切出的单题执行题库检索；仅当高置信度命中时返回 BankEntry。"""
         if not self.entries:
             return None
-        qtype = str(question.get("type") or "")
+        qtype = str(question.get("type") or question.get("qtype") or "")
         if qtype == "listening":
             return None
         stem = str(question.get("stem") or "")
@@ -228,6 +320,7 @@ class QuestionBank:
         if opts and not all(isinstance(o, str) for o in opts):
             return None
         n_stem = _norm_bank_text(stem)
+        n_var_stem = _norm_variant_stem(stem)
         n_opts = _norm_bank_text(" ".join(opts)) if opts else ""
         n_full = n_stem + n_opts
         if len(n_full) < 6:
@@ -238,15 +331,34 @@ class QuestionBank:
             return None
         matches = []
         observed_opts = [_norm_bank_text(o) for o in opts or []]
+        observed_var_opts = [_norm_variant_stem(o) for o in opts or []]
         passage = _norm_bank_text(question.get("passage") or "")
         for entry in self.entries:
-            if qtype and entry.qtype != qtype:
-                continue
-            if entry.norm_stem != n_stem:
-                continue
-            known_opts = [_norm_bank_text(o) for o in entry.options or []]
-            if observed_opts and observed_opts != known_opts[:len(observed_opts)]:
-                continue
+            if entry.variant_id:
+                # 动态变式题：选择题必须对应选择题，非选择题兼容 OCR 归类为 fill/math/solution/text
+                if entry.qtype == "choice":
+                    if qtype and qtype != "choice":
+                        continue
+                elif qtype == "choice":
+                    continue
+                if entry.norm_stem != n_stem and _norm_variant_stem(entry.stem) != n_var_stem:
+                    continue
+                if observed_opts:
+                    known_opts = [_norm_bank_text(o) for o in entry.options or []]
+                    known_var_opts = [_norm_variant_stem(o) for o in entry.options or []]
+                    if (
+                        observed_opts != known_opts[: len(observed_opts)]
+                        and observed_var_opts != known_var_opts[: len(observed_var_opts)]
+                    ):
+                        continue
+            else:
+                if qtype and entry.qtype != qtype:
+                    continue
+                if entry.norm_stem != n_stem:
+                    continue
+                known_opts = [_norm_bank_text(o) for o in entry.options or []]
+                if observed_opts and observed_opts != known_opts[: len(observed_opts)]:
+                    continue
             if passage and passage != _norm_bank_text(entry.passage):
                 continue
             matches.append(entry)
@@ -259,7 +371,6 @@ class QuestionBank:
         return first
 
 
-
 def enrich_question_from_bank(question: dict[str, Any], entry: BankEntry) -> dict[str, Any]:
     """用题库标准信息补全无模板题目：注入 reference_answer、answer_display、tag，并在原题缺原文/缺选项时补全。"""
     enriched = {
@@ -270,6 +381,10 @@ def enrich_question_from_bank(question: dict[str, Any], entry: BankEntry) -> dic
         "bank_question_id": entry.question_id,
         "bank_paper_id": entry.paper_id,
     }
+    if entry.variant_id:
+        enriched["variant_id"] = entry.variant_id
+    if entry.source_question_uid:
+        enriched["variant_source_uid"] = entry.source_question_uid
     if entry.tag:
         enriched["tag"] = entry.tag
     if entry.section and not enriched.get("section"):

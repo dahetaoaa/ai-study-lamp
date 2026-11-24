@@ -7,6 +7,7 @@ import sys
 from contextlib import asynccontextmanager
 
 import cv2
+import httpx
 import numpy as np
 from fastapi import (
     FastAPI,
@@ -26,8 +27,15 @@ from pydantic import BaseModel, Field
 from app.config import ROOT, Settings
 from app.engine import Engine
 from app.grading.client import ModelClients
+from app.grading.printer import print_variant_receipt
+from app.grading.variant import (
+    VariantVerificationError,
+    check_variant_answer,
+    generate_verified_variant,
+)
 from app.knowledge.service import get_overview_payload, get_subject_graph
 from app.mistakes import HomeworkMistakeStore
+from app.mistakes.store import normalize_subject
 from app.notes import NOTE_TEMPLATE
 from app.state import Session
 from app.vision.camera import Camera
@@ -59,6 +67,23 @@ class MistakeReviewRequest(BaseModel):
 class CompanionConfigRequest(BaseModel):
     enabled: bool | None = None
     voice_enabled: bool | None = None
+
+
+class VariantGenerateRequest(BaseModel):
+    question_uid: str | None = Field(default=None, max_length=120)
+    mistake_id: str | None = Field(default=None, max_length=120)
+    tag: str | None = Field(default=None, max_length=200)
+    stem: str | None = Field(default=None, max_length=4000)
+    subject: str | None = Field(default=None, max_length=32)
+    qtype: str | None = Field(default=None, max_length=32)
+    options: list[str] | None = None
+    error_note: str | None = Field(default=None, max_length=500)
+    error_step_desc: str | None = Field(default=None, max_length=500)
+    auto_print: bool = False
+
+
+class VariantCheckRequest(BaseModel):
+    user_answer: str = Field(..., min_length=1, max_length=2000)
 
 
 def decode_image(data):
@@ -345,6 +370,171 @@ def create_app(settings=None):
         }
         return {"ok": True, "mistake_id": mistake_id, **stats, "stats": stats}
 
+    @app.get("/api/variants")
+    async def list_variants(
+        question_uid: str | None = Query(None),
+        subject: str | None = Query(None),
+    ):
+        variants_map = app.state.session.data.get("variants") or {}
+        items = list(variants_map.values())
+        if question_uid:
+            items = [v for v in items if v.get("source_question_uid") == question_uid]
+        if subject and subject.strip().lower() in ("math", "en"):
+            subj = subject.strip().lower()
+            items = [v for v in items if v.get("subject") == subj]
+        return {"items": items, "variants": items, "count": len(items)}
+
+    @app.post("/api/variants/generate")
+    async def generate_variant(body: VariantGenerateRequest):
+        session_data = app.state.session.data
+        source_payload: dict = {}
+
+        if body.question_uid:
+            q = (session_data.get("questions") or {}).get(body.question_uid)
+            if q is None and not body.stem and not body.mistake_id:
+                raise HTTPException(404, "原题不存在")
+            if q is not None:
+                cap = (session_data.get("captures") or {}).get(q.get("capture_id"), {})
+                subj = normalize_subject(
+                    body.subject or cap.get("subject") or q.get("subject"),
+                    str(q.get("stem") or q.get("short_stem") or ""),
+                )
+                matched_mk = await asyncio.to_thread(
+                    app.state.mistakes.find_mistake_for_question,
+                    q,
+                    subject=subj,
+                )
+                source_payload = {
+                    "question_uid": body.question_uid,
+                    "mistake_id": body.mistake_id or (matched_mk["mistake_id"] if matched_mk else ""),
+                    "subject": subj,
+                    "qtype": body.qtype or q.get("qtype") or q.get("type") or "fill",
+                    "stem": body.stem or q.get("stem") or q.get("short_stem") or "",
+                    "options": body.options if body.options is not None else q.get("options"),
+                    "tag": body.tag or q.get("tag") or "",
+                    "student_display": q.get("student_display") or q.get("student_raw") or "",
+                    "error_note": body.error_note or q.get("error_note") or "",
+                    "error_step_desc": body.error_step_desc or q.get("error_step_desc") or "",
+                }
+
+        if not source_payload and body.mistake_id:
+            mk = await asyncio.to_thread(app.state.mistakes.get_mistake, body.mistake_id)
+            if mk is None:
+                raise HTTPException(404, "错题记录不存在")
+            source_payload = {
+                "question_uid": body.question_uid or "",
+                "mistake_id": mk["mistake_id"],
+                "subject": body.subject or mk["subject"],
+                "qtype": body.qtype or mk.get("qtype") or "fill",
+                "stem": body.stem or mk.get("stem") or "",
+                "options": body.options if body.options is not None else mk.get("options"),
+                "tag": body.tag or mk.get("tag") or "",
+                "student_answer": mk.get("student_answer") or "",
+                "error_note": body.error_note or mk.get("error_note") or "",
+                "error_step_desc": body.error_step_desc or mk.get("error_step_desc") or "",
+            }
+
+        if not source_payload:
+            if not (body.stem or body.tag):
+                raise HTTPException(400, "请提供 question_uid、mistake_id、题干或考点标签")
+            subj = normalize_subject(body.subject, str(body.stem or body.tag or ""))
+            source_payload = {
+                "question_uid": body.question_uid or "",
+                "mistake_id": body.mistake_id or "",
+                "subject": subj,
+                "qtype": body.qtype or ("choice" if body.options else "fill"),
+                "stem": body.stem or f"请围绕考点「{body.tag}」出一道典型练习题",
+                "options": body.options,
+                "tag": body.tag or "",
+                "error_note": body.error_note or "",
+                "error_step_desc": body.error_step_desc or "",
+            }
+
+        try:
+            variant = await generate_verified_variant(source_payload, app.state.clients)
+        except VariantVerificationError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise HTTPException(502, "变式题模型服务暂不可用，请稍后重试") from exc
+
+        app.state.engine.question_bank.register_dynamic(variant)
+
+        print_result = None
+        if body.auto_print:
+            print_result = await asyncio.to_thread(
+                print_variant_receipt,
+                variant,
+                settings.thermal_printer_device,
+            )
+            variant["printed"] = bool(print_result["printed"])
+            variant["print_mode"] = print_result["mode"]
+
+        await app.state.session.emit({"type": "variant.created", **variant, "variant": variant})
+        await app.state.session.timeline("grade", f"已生成同考点变式题 · {variant['tag']}（{variant['verified_by']} 验算通过）")
+        return {
+            "ok": True,
+            "variant_id": variant["variant_id"],
+            "variant": variant,
+            "print_result": print_result,
+        }
+
+    @app.post("/api/variants/{variant_id}/print")
+    async def print_variant(variant_id: str):
+        variants_map = app.state.session.data.get("variants") or {}
+        variant = variants_map.get(variant_id)
+        if variant is None:
+            raise HTTPException(404, "变式题不存在")
+        print_result = await asyncio.to_thread(
+            print_variant_receipt,
+            variant,
+            settings.thermal_printer_device,
+        )
+        updated = {
+            **variant,
+            "printed": True,
+            "print_mode": print_result["mode"],
+        }
+        await app.state.session.emit({"type": "variant.updated", **updated, "variant": updated})
+        return {
+            "ok": True,
+            "variant_id": variant_id,
+            **print_result,
+            "variant": updated,
+        }
+
+    @app.post("/api/variants/{variant_id}/check")
+    async def check_variant(variant_id: str, body: VariantCheckRequest):
+        variants_map = app.state.session.data.get("variants") or {}
+        variant = variants_map.get(variant_id)
+        if variant is None:
+            raise HTTPException(404, "变式题不存在")
+        try:
+            check_res = check_variant_answer(variant, body.user_answer)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+        outcome = await app.state.engine.apply_variant_outcome(
+            variant_id,
+            check_res["status"],
+            student_answer=check_res["student_display"],
+        )
+        updated = outcome.get("variant") or variant
+        return {
+            "ok": True,
+            "variant_id": variant_id,
+            "status": check_res["status"],
+            "correct": check_res["correct"],
+            "student_answer": check_res["student_display"],
+            "answer": updated["answer"],
+            "answer_display": updated["answer_display"],
+            "error_note": check_res["error_note"],
+            "variant": updated,
+            "mastery_before": outcome.get("mastery_before"),
+            "mastery_after": outcome.get("mastery_after"),
+            "node": outcome.get("node"),
+            "mistake_updated": outcome.get("mistake_record"),
+        }
+
     async def recording_call(fn, *args):
         try:
             return await asyncio.to_thread(fn, *args)
@@ -573,6 +763,7 @@ def create_app(settings=None):
             )
             engine.captures.clear()
             engine.note_captures.clear()
+            engine.question_bank.clear_dynamic()
             engine.companion.reset()
             session.data["companion"] = engine.companion.state_payload()
             await engine.reset_detector()
