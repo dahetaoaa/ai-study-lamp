@@ -4,12 +4,15 @@
 export function emptyData() {
   return {
     type: 'session.snapshot',
-    mode: { auto_capture: true, auto_grade: true, voice_mode: 'vad' },
+    mode: { auto_capture: true, auto_grade: true, voice_mode: 'vad', capture_target: 'homework', voice_target: 'chat' },
     turn_seq: 0,
     active_capture_id: null,
     selected_question_uid: null,
     captures: {},
     questions: {},
+    notes: {},
+    active_note_id: null,
+    vocab: { active: false, status: 'idle', mode: 'shadow', source: 'en_9_u5', mistakes: [], mistakes_count: 0 },
     threads: { all: [] },
     events: [],
     study_started_at: Date.now() / 1000,
@@ -68,6 +71,19 @@ export function applyServerEvent(d, ev) {
     }
   } else if (typ === 'voice.interrupted') {
     d.turn_seq = ev.new_turn_seq;
+  } else if (typ === 'note.captured') {
+    d.notes = d.notes || {};
+    d.active_note_id = ev.note_id;
+    d.notes[ev.note_id] = omit(ev, 'type');
+  } else if (typ === 'note.reused') {
+    d.active_note_id = ev.note_id;
+  } else if (typ === 'note.ocr_done' || typ === 'note.evaluated' || typ === 'note.failed') {
+    d.notes = d.notes || {};
+    if (d.notes[ev.note_id]) Object.assign(d.notes[ev.note_id], omit(ev, 'type'));
+  } else if (typ === 'vocab.state') {
+    d.vocab = omit(ev, 'type');
+  } else if (typ === 'vocab.speak') {
+    if (typeof ev.turn_seq === 'number') d.turn_seq = ev.turn_seq;
   }
 }
 
@@ -87,6 +103,7 @@ export const S = {
     pending: [], // 乐观显示的文字提问 {client_msg_id, key, text}
     animate: new Set(), // 下一次绘制需要播放笔迹动画的题
     fresh: new Set(), // 左栏新出现的题
+    collapsed: new Set(), // 左栏已收起的题大类/分组 key
     det: null, // 刚匹配的 capture_id（画角框动画）
     unmatched: new Map(), // capture_id -> reason
   },
@@ -123,11 +140,11 @@ export function viewStatus(q) {
   return q.status || 'idle';
 }
 
-export function captureStats(cap) {
-  const qs = (cap?.question_uids || []).map((u) => S.d.questions[u]).filter(Boolean);
-  const sc = qs.filter(scored);
-  const st = { total: sc.length, right: 0, wrong: 0, blank: 0, uncertain: 0, judging: 0, idle: 0, failed: 0, review: 0, all: qs.length };
-  for (const q of qs) {
+export function questionGroupStats(qs) {
+  const list = (qs || []).filter(Boolean);
+  const sc = list.filter(scored);
+  const st = { total: sc.length, right: 0, wrong: 0, blank: 0, uncertain: 0, judging: 0, idle: 0, failed: 0, review: 0, all: list.length };
+  for (const q of list) {
     const v = viewStatus(q);
     if (v === 'review') st.review++;
     else if (!scored(q)) continue;
@@ -137,6 +154,56 @@ export function captureStats(cap) {
   return st;
 }
 
+export function captureStats(cap) {
+  const qs = (cap?.question_uids || []).map((u) => S.d.questions[u]).filter(Boolean);
+  return questionGroupStats(qs);
+}
+
+/** 推断题目所属题大类（优先使用后端下发的 section，缺省时按学科/题型/短文/标签归类）。 */
+export function questionCategory(q, cap) {
+  if (!q) return '其他题型';
+  const explicit = String(q.section || '').trim();
+  if (explicit) return explicit;
+
+  const qtype = String(q.qtype || q.type || '').toLowerCase();
+  const subj = String(cap?.subject || q.subject || '').toLowerCase();
+  const pid = String(q.passage_id || '');
+  const tag = String(q.tag || '');
+
+  if (qtype === 'listening') return '听力理解';
+  if (qtype === 'writing') return '书面表达';
+
+  const isEn = subj === 'en' || /^(?:P_cloze|P_read|P_fill)/.test(pid) ||
+    /(?:完形填空|阅读理解|阅读还原|任务型阅读|情景交际|看图写|短文填空|综合填空|课文原句翻译)/.test(tag);
+  if (isEn) {
+    if (pid.startsWith('P_cloze') || tag.includes('完形填空')) return '完形填空';
+    if (pid === 'P_readE' || tag.includes('任务型阅读') || tag.includes('阅读还原')) return '任务型阅读';
+    if (pid.startsWith('P_read') || tag.includes('阅读理解')) return '阅读理解';
+    if (tag.includes('情景交际')) return '情景交际';
+    if (tag.includes('看图写')) return '看图写句';
+    if (pid.startsWith('P_fill') || tag.includes('短文填空') || tag.includes('综合填空')) return '短文填空';
+    if (tag.includes('翻译')) return '翻译句子';
+    if (qtype === 'choice') return '单项选择';
+    if (qtype === 'fill') return '填空题';
+    if (qtype === 'text') return '简答题';
+  }
+
+  if (qtype === 'choice') return '选择题';
+  if (qtype === 'fill') return '填空题';
+  if (qtype === 'math' || qtype === 'solution') return '解答题';
+  if (qtype === 'text') return '简答题';
+  return '其他题型';
+}
+
 export function capturesInOrder() {
   return Object.values(S.d.captures);
+}
+
+export function notesInOrder() {
+  return Object.values(S.d.notes || {});
+}
+
+export function latestEvaluatedNote() {
+  const done = notesInOrder().filter((n) => n && n.status === 'done' && typeof n.score === 'number');
+  return done.length ? done[done.length - 1] : null;
 }

@@ -90,10 +90,10 @@ async def test_output_safety_limit_reports_incomplete_answer():
 
 
 @pytest.mark.skipif(not ctypes.util.find_library("sonic"), reason="需系统libsonic")
-def test_tempo_1_2_preserves_pitch_and_streams():
-    rate = 24000
+@pytest.mark.parametrize("rate,speed", [(24000, 1.2), (48000, 1.1)])
+def test_tempo_preserves_pitch_and_streams(rate, speed):
     pcm = (np.sin(np.arange(rate * 2) / rate * 2 * np.pi * 440) * 16000).astype("<i2").tobytes()
-    tempo = Tempo(1.2)
+    tempo = Tempo(speed, sample_rate=rate)
     parts = []
     try:
         for offset in range(0, len(pcm), 1920):
@@ -104,7 +104,7 @@ def test_tempo_1_2_preserves_pitch_and_streams():
         tempo.close()
         tempo.close()  # idempotent
     samples = np.frombuffer(b"".join(parts), dtype="<i2")
-    assert abs((len(pcm) / 2 / len(samples)) - 1.2) < 0.02
+    assert abs((len(pcm) / 2 / len(samples)) - speed) < 0.02
     peak = np.fft.rfftfreq(len(samples), 1 / rate)[np.argmax(abs(np.fft.rfft(samples)))]
     assert abs(peak - 440) < 5
 

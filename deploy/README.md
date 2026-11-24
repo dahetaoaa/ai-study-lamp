@@ -126,12 +126,17 @@ curl http://127.0.0.1:8003/v1/audio/transcriptions \
   -F 'prompt=条件状语从句，主将从现，whether' -F response_format=json
 ```
 
-TTS默认Qwen3-TTS-12Hz-1.7B-CustomVoice，`Vivian`中文女声。语气统一为自然平实、情绪克制，不再按关键词切换夸张表扬。
-`TTS_SPEED=1.2` 默认在服务端使用系统 `libsonic` 保音调加速，浏览器保持1倍播放，避免音高升高或重复变速。
+4090 脚本默认 `TTS_PROVIDER=voxcpm2`、VoxCPM2 2B，原生 48kHz 流式输出，CFG 2.0、10 步，与 8090 测试台一致。
+`backend/assets/tts/teacher.wav` 固定为测试台「自然语言捏声线」数学样例的女老师声音；参考音独立随项目保存，不依赖测试台服务。
+`TTS_REF_AUDIO` 可换参考，默认空 `TTS_REF_TEXT` 使用 reference-only 模式（只借声线，不复读参考正文）。缺失参考会报错，不会随机换声。
+仅在明确要每次重新捏声时，才在 `Settings` 中设 `tts_ref_audio=None`，使用 `TTS_VOICE_DESIGN` 描述；文字提示不保证跨轮次声音一致。
+脚本的 VoxCPM2 默认 `TTS_SPEED=1.0`，保持模型原速，不经过变速处理；仅显式设置其他倍速时才用 `libsonic` 高质量保音调变速。
+浏览器使用 48kHz 播放时钟并保持1倍播放，首包/真实欠载留120ms抖动缓冲，未欠载时不会额外插入静音。
 Linux需 `libsonic0`（当前目标机已有）；其他环境缺库时请安装对应库或显式设 `TTS_SPEED=1`，不静默忽略倍速。
-文字和语音独立完成：`chat.message_done` 不等待 `tts.end`，朗读仍可被停止。缓存仅为文字且受 `CHAT_MAX_CHARS` 限制，音频仍逐段生成。
+默认 `TTS_FULL_TEXT=true` 等完整回答生成后送入模型，避免逐小句改变语气，超长回答按 `TTS_FULL_TEXT_MAX_CHARS` 分段。文字和语音独立完成：`chat.message_done` 不等待 `tts.end`，流式音频仍可被停止。
+健康检查的 `details.tts_provider/tts_sample_rate/tts_speed/tts_voice_mode` 用于核实生效配置，固定声线模式应为 `reference`。
 新增日志 `llm_queue_wait`、`llm_done`（请求ID/模型/字符数/结束原因）、`chat_text_done`、`tts_queue_wait`、`tts_segment_done`、`tts_done`，不记录密钥或正文。
-`TTS_MODEL`可改0.6B，`TTS_PROVIDER=kokoro|mock`可轻量回退。
+可显式设 `TTS_PROVIDER=qwen3_tts` 回退 Qwen3 CustomVoice（`Vivian`），或 `TTS_PROVIDER=kokoro|mock` 轻量回退。
 如使用单独部署的vLLM-Omni，设置`TTS_PROVIDER=vllm_omni`、`TTS_BASE_URL=http://127.0.0.1:8004/v1`，
 适配器调用`/audio/speech`并要求24kHz PCM16LE流。该备选需服务端模型配置匹配，未做GPU验收。
 

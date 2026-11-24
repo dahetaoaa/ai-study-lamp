@@ -25,12 +25,12 @@ class AutoDetector:
         self.stability = Stability(config or DetectionConfig())
         self.allow_freeform = allow_freeform
 
-    def step(self, frame, now):
+    def step(self, frame, now, *, skip_template=False):
         state, candidate = self.stability.update(frame, now)
         if candidate is None:
             return state, None, None
         started = perf_counter()
-        match = self.library.match(candidate) if self.library else None
+        match = None if skip_template else (self.library.match(candidate) if self.library else None)
         state["match_ms"] = round((perf_counter() - started) * 1000, 2)
         reason = "unmatched"
         if match:
@@ -46,7 +46,7 @@ class AutoDetector:
                 return state, candidate, match
             reason = "incomplete_page"
         elif (
-            self.allow_freeform
+            (self.allow_freeform or skip_template)
             and state.get("paper_ratio", 0) >= 0.22
             and state.get("sharpness", 0) >= max(120.0, self.stability.config.min_sharpness)
         ):
@@ -55,8 +55,8 @@ class AutoDetector:
                 edge_ratio = _center_edge_ratio(candidate)
                 state["edge_ratio"] = round(edge_ratio, 4)
             if edge_ratio >= 0.006:
-                # 未命中预设模板但纸面完整、清晰且具备真实印刷文字/线条边缘密度：放行进入无模板整页 OCR 管线。
-                state.update(reason="ready", mode="freeform")
+                # 未命中预设模板但纸面完整、清晰且具备真实印刷/手写边缘密度：放行进入整页 OCR 管线。
+                state.update(reason="ready", mode="notes" if skip_template else "freeform")
                 return state, candidate, None
         self.stability.reject(reason, now)
         state.update(stability="rejected", reason=reason)

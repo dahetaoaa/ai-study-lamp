@@ -1,6 +1,6 @@
 // 双科总览开屏主页 + 人教版初中数学/英语全套知识图谱交互视图 + 二级功能页路由控制器。
 
-import { S, scored, viewStatus, capturesInOrder } from './store.js';
+import { S, scored, viewStatus, capturesInOrder, latestEvaluatedNote } from './store.js';
 import { $, $$, esc, tex } from './util.js';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -118,8 +118,9 @@ export function createHomeAndGraph(app) {
         state.selectedNodeKey = opts.nodeKey || (state.kgSubj === 'math' ? g.current.section_code : g.current.unit_id);
       }
       renderGraphView(true);
-    } else if (state.route === 'vocab' || state.route === 'notes') {
-      await ensureGraph('en');
+    } else if (state.route === 'vocab') {
+      renderFeatureView();
+    } else if (state.route === 'notes') {
       renderFeatureView();
     }
 
@@ -178,9 +179,14 @@ export function createHomeAndGraph(app) {
     $('#fnMkBar').style.width = `${freshPct}%`;
     $('#fnMkStat').textContent = `保鲜 ${freshPct}%`;
 
-    const noteScore = state.overview?.tasks?.notes?.last_score ?? 73;
-    $('#fnNoteBar').style.width = `${noteScore}%`;
-    $('#fnNoteStat').textContent = `上次 ${noteScore}`;
+    const latestNote = latestEvaluatedNote();
+    const noteScore = latestNote ? latestNote.score : (state.overview?.tasks?.notes?.last_score ?? 73);
+    $('#fnNoteBar').style.width = `${Math.max(0, Math.min(100, noteScore))}%`;
+    $('#fnNoteStat').textContent = latestNote ? `本次 ${noteScore}` : `上次 ${noteScore}`;
+
+    const vocabMistakes = Number(S.d.vocab?.mistakes_count ?? state.overview?.tasks?.vocab?.mistakes_count ?? 0);
+    $('#fnVocabSub').textContent = vocabMistakes ? `推荐 12 词 · 错词 ${vocabMistakes}` : '智能推荐 12 词';
+    $('#fnVocabStat').textContent = vocabMistakes ? `错词本 ${vocabMistakes} 词` : '推荐 12 词';
   }
 
   function renderOverview() {
@@ -606,38 +612,12 @@ export function createHomeAndGraph(app) {
 
   /* ---------- 单词背诵 / 笔记检查轻量二级页 ---------- */
   function renderFeatureView() {
-    const body = $('#vfBody');
     if (state.route === 'vocab') {
-      $('#vfTitle').textContent = '单词背诵 · 九年级全一册 Unit 5 智能推荐词单';
-      const en = state.graphs.en;
-      const u5 = en?.books?.flatMap((b) => b.units || []).find((u) => u.unit_id === 'en_9_u5');
-      const words = u5?.key_vocab || [
-        'glass n. 玻璃', 'cotton n. 棉；棉花', 'steel n. 钢；钢铁', 'silver n. 银；银器',
-        'chopstick n. 筷子', 'coin n. 硬币', 'fork n. 餐叉', 'blouse n. 女式短上衣',
-        'produce v. 生产；制造', 'widely adv. 广泛地', 'process v. 加工；处理', 'pack v. 包装；装箱',
-      ];
-      body.innerHTML = `
-        <p class="muted">结合今日正在学的 <b>九年级全一册 · Unit 5 What are the shirts made of?</b> 与遗忘曲线排程，为你挑选以下 ${words.length} 个核心高频词。可将听写纸放到台灯下自动批改。</p>
-        <div class="vf-grid">
-          ${words.map((item, idx) => {
-            const parts = item.split(/\s+/);
-            const head = parts[0] || item;
-            const rest = parts.slice(1).join(' ');
-            return `<div class="vf-word-card"><small class="num muted">#${String(idx + 1).padStart(2, '0')} · 九全 Unit 5</small><strong>${esc(head)}</strong><span>${esc(rest)}</span></div>`;
-          }).join('')}
-        </div>
-      `;
+      $('#vfTitle').textContent = '单词背诵 · 语音跟读与随机抽背闯关';
+      app.renderVocab?.();
     } else {
-      $('#vfTitle').textContent = '笔记检查 · 学习习惯诊断';
-      body.innerHTML = `
-        <p class="muted">上次检查得分 <b>73 分</b>（结构清晰度 82 · 核心公式提炼 76 · 错题红笔订正 64 · 卷面书写 72）。把课堂笔记本平铺在台灯下点击右上角进入实拍工作台即可抓拍诊断。</p>
-        <div class="vf-grid">
-          <div class="vf-word-card"><small class="muted">01 结构层次</small><strong>82 分</strong><span>章节标题与例题编号分明，建议补充思维导图小结</span></div>
-          <div class="vf-word-card"><small class="muted">02 重点标注</small><strong>76 分</strong><span>已记录求根公式与判别式，需补充因式分解丢根警示</span></div>
-          <div class="vf-word-card"><small class="muted">03 错题批注</small><strong>64 分</strong><span>部分错题仅抄写正答，建议写出“错因溯源”一步</span></div>
-          <div class="vf-word-card"><small class="muted">04 书写规范</small><strong>72 分</strong><span>分式分数线与根号书写较工整，注意演草分区</span></div>
-        </div>
-      `;
+      $('#vfTitle').textContent = '笔记检查 · 自动抓拍与模板诊断';
+      app.renderNotes?.();
     }
   }
 
@@ -740,7 +720,7 @@ export function createHomeAndGraph(app) {
 
   function onSessionUpdated(evType) {
     renderRailStats();
-    if (evType === 'page.grade_done' || evType === 'question.verdict' || evType === 'session.snapshot') {
+    if (evType === 'page.grade_done' || evType === 'question.verdict' || evType === 'note.evaluated' || evType === 'session.snapshot') {
       loadOverview();
       if (state.route === 'math' || state.route === 'en') {
         ensureGraph(state.kgSubj, true).then(() => renderGraphView(false));

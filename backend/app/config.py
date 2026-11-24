@@ -46,13 +46,21 @@ class Settings(BaseSettings):
     tts_provider: str = "mock"
     tts_warmup: bool = False  # 4090启动脚本开启；Mac默认不加载模型
     tts_voice: str = "Vivian"
-    tts_speed: float = Field(default=1.2, ge=0.5, le=2.0)
+    tts_speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    tts_full_text: bool = True  # True 时等完整回答生成后一次性送入 TTS，消除句间衔接停顿
+    tts_full_text_max_chars: int = Field(default=600, ge=100, le=4000)  # 仅超长回答时按句末标点兜底分段
     chat_max_chars: int = Field(default=12000, ge=1000, le=40000)  # 有界文字缓存，非默认回答目标长度
     tts_device: str = "cuda"
     tts_base_url: str = "http://127.0.0.1:8004/v1"
     tts_api_key: SecretStr = SecretStr("")
     kokoro_voice: str = "zf_xiaobei"
     tts_model: str = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+    # 固定测试台 Voice Design 合成的女老师声线；仅 VoxCPM2 使用，None 可显式启用随机捏声。
+    tts_ref_audio: Path | None = ROOT / "backend/assets/tts/teacher.wav"
+    tts_ref_text: str = ""
+    tts_voice_design: str = "(温柔清晰的年轻女老师，语调平实自然，语速适中，吐字清楚，耐心讲解)"
+    tts_voxcpm_steps: int = Field(default=10, ge=4, le=30)
+    tts_voxcpm_cfg: float = Field(default=2.0, ge=1.0, le=5.0)
     auto_capture: bool = True
     auto_grade: bool = True
     auto_stable_seconds: float = Field(default=0.50, ge=0.2, le=3)

@@ -165,3 +165,23 @@ async def test_engine_novel_question_falls_back_to_realtime_llm_judge():
     assert vd["source"] == "cloud_llm"
     assert vd["model_answer"] == "C"
     assert "150" in session.data["questions"]["qn"]["explain_text"]
+
+
+def test_section_normalization_and_inference():
+    from app.grading.bank import infer_question_section, normalize_section_title
+
+    assert normalize_section_title("一、单选题") == "选择题"
+    assert normalize_section_title("二、填空题（每小题4分，共24分）") == "填空题"
+    assert normalize_section_title("三、解答题") == "解答题"
+    assert normalize_section_title("第二部分(非选择题）") == ""
+    assert normalize_section_title("（每小题3分，共30分）") == ""
+    assert normalize_section_title("第二节完形填空从每小题所给的A、B、C三个选项中") == "完形填空"
+    assert normalize_section_title("IV.阅读单选") == "阅读理解"
+    assert normalize_section_title("VI.看图写句根据每小题所提供的图画情景") == "看图写句"
+
+    assert infer_question_section({"type": "choice", "passage_id": "P_cloze"}, subject="en") == "完形填空"
+    assert infer_question_section({"type": "text", "passage_id": "P_readE", "tag": "汉译英"}, subject="en") == "任务型阅读"
+    assert infer_question_section({"type": "choice"}, subject="en") == "单项选择"
+    assert infer_question_section({"type": "math"}, subject="math") == "解答题"
+    assert infer_question_section({"type": "fill", "section": "二、填空题"}, subject="math") == "填空题"
+

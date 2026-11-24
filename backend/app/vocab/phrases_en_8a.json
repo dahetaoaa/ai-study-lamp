@@ -1,0 +1,802 @@
+{
+  "anyone": {
+    "phonetic": "/ˈeniwʌn/",
+    "phrases": [
+      {"en": "talk to anyone", "zh": "和任何人交谈"},
+      {"en": "anyone else", "zh": "其他任何人"},
+      {"en": "meet anyone interesting", "zh": "遇见有趣的人"}
+    ]
+  },
+  "anywhere": {
+    "phonetic": "/ˈeniweə(r)/",
+    "phrases": [
+      {"en": "go anywhere interesting", "zh": "去任何有趣的地方"},
+      {"en": "not go anywhere", "zh": "哪儿也没去"},
+      {"en": "anywhere in the world", "zh": "世界上任何地方"}
+    ]
+  },
+  "wonderful": {
+    "phonetic": "/ˈwʌndəfl/",
+    "phrases": [
+      {"en": "have a wonderful time", "zh": "玩得非常开心"},
+      {"en": "a wonderful trip", "zh": "一次精彩的旅行"},
+      {"en": "wonderful weather", "zh": "极好的天气"}
+    ]
+  },
+  "something": {
+    "phonetic": "/ˈsʌmθɪŋ/",
+    "phrases": [
+      {"en": "something special", "zh": "特别的东西"},
+      {"en": "something to eat", "zh": "吃的东西"},
+      {"en": "buy something nice", "zh": "买点好东西"}
+    ]
+  },
+  "nothing": {
+    "phonetic": "/ˈnʌθɪŋ/",
+    "phrases": [
+      {"en": "nothing much", "zh": "没什么大事"},
+      {"en": "have nothing to do", "zh": "无事可做"},
+      {"en": "nothing but", "zh": "除了……之外什么也没有"}
+    ]
+  },
+  "everyone": {
+    "phonetic": "/ˈevriwʌn/",
+    "phrases": [
+      {"en": "everyone in our class", "zh": "我们班里的每个人"},
+      {"en": "say hello to everyone", "zh": "向大家问好"},
+      {"en": "everyone else", "zh": "其他所有人"}
+    ]
+  },
+  "myself": {
+    "phonetic": "/maɪˈself/",
+    "phrases": [
+      {"en": "by myself", "zh": "独自；靠我自己"},
+      {"en": "enjoy myself", "zh": "玩得开心"},
+      {"en": "teach myself English", "zh": "自学英语"}
+    ]
+  },
+  "seem": {
+    "phonetic": "/siːm/",
+    "phrases": [
+      {"en": "seem to be happy", "zh": "似乎很开心"},
+      {"en": "seem bored", "zh": "看起来很无聊"},
+      {"en": "it seems that", "zh": "似乎……；看来……"}
+    ]
+  },
+  "bored": {
+    "phonetic": "/bɔːd/",
+    "phrases": [
+      {"en": "feel bored", "zh": "感到无聊"},
+      {"en": "get bored with", "zh": "对……感到厌倦"},
+      {"en": "look bored", "zh": "看起来很无聊"}
+    ]
+  },
+  "decide": {
+    "phonetic": "/dɪˈsaɪd/",
+    "phrases": [
+      {"en": "decide to do something", "zh": "决定做某事"},
+      {"en": "decide on a plan", "zh": "选定一个计划"},
+      {"en": "decide where to go", "zh": "决定去哪里"}
+    ]
+  },
+  "housework": {
+    "phonetic": "/ˈhaʊswɜːk/",
+    "phrases": [
+      {"en": "help with housework", "zh": "帮忙做家务"},
+      {"en": "do the housework", "zh": "做家务"},
+      {"en": "share the housework", "zh": "分担家务"}
+    ]
+  },
+  "hardly": {
+    "phonetic": "/ˈhɑːdli/",
+    "phrases": [
+      {"en": "hardly ever", "zh": "几乎从不"},
+      {"en": "hardly know him", "zh": "几乎不认识他"},
+      {"en": "can hardly believe", "zh": "几乎不敢相信"}
+    ]
+  },
+  "ever": {
+    "phonetic": "/ˈevə(r)/",
+    "phrases": [
+      {"en": "hardly ever", "zh": "几乎从不"},
+      {"en": "better than ever", "zh": "比以往更好"},
+      {"en": "have you ever been", "zh": "你曾经去过吗"}
+    ]
+  },
+  "once": {
+    "phonetic": "/wʌns/",
+    "phrases": [
+      {"en": "once a week", "zh": "每周一次"},
+      {"en": "at once", "zh": "立刻；马上"},
+      {"en": "once in a while", "zh": "偶尔；间或"}
+    ]
+  },
+  "twice": {
+    "phonetic": "/twaɪs/",
+    "phrases": [
+      {"en": "twice a day", "zh": "一天两次"},
+      {"en": "think twice", "zh": "三思；再考虑一下"},
+      {"en": "twice as big", "zh": "两倍大"}
+    ]
+  },
+  "program": {
+    "phonetic": "/ˈprəʊɡræm/",
+    "phrases": [
+      {"en": "a TV program", "zh": "电视节目"},
+      {"en": "favorite program", "zh": "最喜欢的节目"},
+      {"en": "computer program", "zh": "计算机程序"}
+    ]
+  },
+  "health": {
+    "phonetic": "/helθ/",
+    "phrases": [
+      {"en": "be good for health", "zh": "对健康有益"},
+      {"en": "in good health", "zh": "身体健康"},
+      {"en": "mental health", "zh": "心理健康"}
+    ]
+  },
+  "result": {
+    "phonetic": "/rɪˈzʌlt/",
+    "phrases": [
+      {"en": "as a result", "zh": "结果；因此"},
+      {"en": "exam result", "zh": "考试成绩"},
+      {"en": "the result of the survey", "zh": "调查的结果"}
+    ]
+  },
+  "although": {
+    "phonetic": "/ɔːlˈðəʊ/",
+    "phrases": [
+      {"en": "although it rained", "zh": "虽然下雨了"},
+      {"en": "although he is young", "zh": "尽管他年纪小"},
+      {"en": "although it is hard", "zh": "尽管这很难"}
+    ]
+  },
+  "through": {
+    "phonetic": "/θruː/",
+    "phrases": [
+      {"en": "walk through the park", "zh": "穿过公园"},
+      {"en": "through hard work", "zh": "通过努力学习"},
+      {"en": "look through the notes", "zh": "浏览笔记"}
+    ]
+  },
+  "outgoing": {
+    "phonetic": "/ˈaʊtɡəʊɪŋ/",
+    "phrases": [
+      {"en": "more outgoing than me", "zh": "比我更外向"},
+      {"en": "an outgoing girl", "zh": "一个外向的女孩"},
+      {"en": "become more outgoing", "zh": "变得更加开朗"}
+    ]
+  },
+  "better": {
+    "phonetic": "/ˈbetə(r)/",
+    "phrases": [
+      {"en": "do better in math", "zh": "数学学得更好"},
+      {"en": "feel much better", "zh": "感觉好多了"},
+      {"en": "had better go now", "zh": "最好现在就走"}
+    ]
+  },
+  "loudly": {
+    "phonetic": "/ˈlaʊdli/",
+    "phrases": [
+      {"en": "speak loudly", "zh": "大声说话"},
+      {"en": "read English loudly", "zh": "大声朗读英语"},
+      {"en": "laugh loudly", "zh": "放声大笑"}
+    ]
+  },
+  "hard-working": {
+    "phonetic": "/ˌhɑːd ˈwɜːkɪŋ/",
+    "phrases": [
+      {"en": "a hard-working student", "zh": "一名勤奋的学生"},
+      {"en": "be hard-working at school", "zh": "在学校学习刻苦"},
+      {"en": "more hard-working than before", "zh": "比以前更努力"}
+    ]
+  },
+  "talented": {
+    "phonetic": "/ˈtæləntɪd/",
+    "phrases": [
+      {"en": "be talented in music", "zh": "在音乐方面有天赋"},
+      {"en": "a talented singer", "zh": "有才华的歌手"},
+      {"en": "talented young artists", "zh": "有天赋的年轻艺术家"}
+    ]
+  },
+  "care": {
+    "phonetic": "/keə(r)/",
+    "phrases": [
+      {"en": "care about others", "zh": "关心他人"},
+      {"en": "take care of", "zh": "照顾；照料"},
+      {"en": "not care at all", "zh": "一点也不在意"}
+    ]
+  },
+  "serious": {
+    "phonetic": "/ˈsɪəriəs/",
+    "phrases": [
+      {"en": "a serious problem", "zh": "一个严重的问题"},
+      {"en": "be serious about study", "zh": "认真对待学习"},
+      {"en": "look very serious", "zh": "看起来很严肃"}
+    ]
+  },
+  "necessary": {
+    "phonetic": "/ˈnesəsəri/",
+    "phrases": [
+      {"en": "it is necessary to practice", "zh": "练习是必要的"},
+      {"en": "if necessary", "zh": "如果有必要的话"},
+      {"en": "necessary skills", "zh": "必备技能"}
+    ]
+  },
+  "similar": {
+    "phonetic": "/ˈsɪmələ(r)/",
+    "phrases": [
+      {"en": "be similar to", "zh": "与……相似"},
+      {"en": "have similar hobbies", "zh": "有相似的爱好"},
+      {"en": "a similar mistake", "zh": "一个类似的错误"}
+    ]
+  },
+  "information": {
+    "phonetic": "/ˌɪnfəˈmeɪʃn/",
+    "phrases": [
+      {"en": "a piece of information", "zh": "一条信息"},
+      {"en": "get more information", "zh": "获取更多信息"},
+      {"en": "useful information", "zh": "有用的信息"}
+    ]
+  },
+  "theater": {
+    "phonetic": "/ˈθɪətə(r)/",
+    "phrases": [
+      {"en": "movie theater", "zh": "电影院"},
+      {"en": "go to the theater", "zh": "去剧场看演出"},
+      {"en": "the closest theater", "zh": "最近的影院"}
+    ]
+  },
+  "comfortable": {
+    "phonetic": "/ˈkʌmftəbl/",
+    "phrases": [
+      {"en": "comfortable seats", "zh": "舒适的座位"},
+      {"en": "feel comfortable", "zh": "感到舒服"},
+      {"en": "a comfortable room", "zh": "一间舒适的房间"}
+    ]
+  },
+  "screen": {
+    "phonetic": "/skriːn/",
+    "phrases": [
+      {"en": "the biggest screen", "zh": "最大的银幕"},
+      {"en": "computer screen", "zh": "电脑屏幕"},
+      {"en": "on the screen", "zh": "在屏幕上"}
+    ]
+  },
+  "cheaply": {
+    "phonetic": "/ˈtʃiːpli/",
+    "phrases": [
+      {"en": "buy tickets cheaply", "zh": "便宜地买票"},
+      {"en": "sell clothes cheaply", "zh": "低价出售衣服"},
+      {"en": "travel more cheaply", "zh": "更省钱地旅行"}
+    ]
+  },
+  "choose": {
+    "phonetic": "/tʃuːz/",
+    "phrases": [
+      {"en": "choose carefully", "zh": "仔细挑选"},
+      {"en": "choose to stay home", "zh": "选择待在家里"},
+      {"en": "choose the best answer", "zh": "选出最佳答案"}
+    ]
+  },
+  "carefully": {
+    "phonetic": "/ˈkeəfəli/",
+    "phrases": [
+      {"en": "listen carefully", "zh": "认真听讲"},
+      {"en": "check your answers carefully", "zh": "仔细检查答案"},
+      {"en": "drive carefully", "zh": "小心驾驶"}
+    ]
+  },
+  "service": {
+    "phonetic": "/ˈsɜːvɪs/",
+    "phrases": [
+      {"en": "good service", "zh": "优质的服务"},
+      {"en": "customer service", "zh": "客户服务"},
+      {"en": "at your service", "zh": "随时为您效劳"}
+    ]
+  },
+  "creative": {
+    "phonetic": "/kriˈeɪtɪv/",
+    "phrases": [
+      {"en": "a creative idea", "zh": "一个有创意的想法"},
+      {"en": "creative thinking", "zh": "创造性思维"},
+      {"en": "the most creative performer", "zh": "最有创造力的表演者"}
+    ]
+  },
+  "talent": {
+    "phonetic": "/ˈtælənt/",
+    "phrases": [
+      {"en": "talent show", "zh": "才艺表演"},
+      {"en": "have a talent for art", "zh": "有艺术天赋"},
+      {"en": "show one's talent", "zh": "展示才能"}
+    ]
+  },
+  "seriously": {
+    "phonetic": "/ˈsɪəriəsli/",
+    "phrases": [
+      {"en": "take it seriously", "zh": "认真对待这件事"},
+      {"en": "be seriously ill", "zh": "病得很重"},
+      {"en": "think seriously about", "zh": "认真考虑"}
+    ]
+  },
+  "sitcom": {
+    "phonetic": "/ˈsɪtkɒm/",
+    "phrases": [
+      {"en": "watch a sitcom", "zh": "看情景喜剧"},
+      {"en": "a funny sitcom", "zh": "一部搞笑的情景喜剧"},
+      {"en": "popular American sitcoms", "zh": "热门美剧喜剧"}
+    ]
+  },
+  "news": {
+    "phonetic": "/njuːz/",
+    "phrases": [
+      {"en": "watch the news", "zh": "看新闻"},
+      {"en": "a piece of good news", "zh": "一则好消息"},
+      {"en": "the latest news", "zh": "最新新闻"}
+    ]
+  },
+  "mind": {
+    "phonetic": "/maɪnd/",
+    "phrases": [
+      {"en": "not mind doing something", "zh": "不介意做某事"},
+      {"en": "change one's mind", "zh": "改变主意"},
+      {"en": "keep in mind", "zh": "牢记在心"}
+    ]
+  },
+  "stand": {
+    "phonetic": "/stænd/",
+    "phrases": [
+      {"en": "can't stand soap operas", "zh": "受不了肥皂剧"},
+      {"en": "stand up", "zh": "站起来"},
+      {"en": "stand in line", "zh": "排队等候"}
+    ]
+  },
+  "educational": {
+    "phonetic": "/ˌedʒuˈkeɪʃənl/",
+    "phrases": [
+      {"en": "an educational movie", "zh": "一部有教育意义的电影"},
+      {"en": "educational games", "zh": "益智教育游戏"},
+      {"en": "educational value", "zh": "教育价值"}
+    ]
+  },
+  "plan": {
+    "phonetic": "/plæn/",
+    "phrases": [
+      {"en": "plan to watch a movie", "zh": "计划看场电影"},
+      {"en": "make a study plan", "zh": "制定学习计划"},
+      {"en": "weekend plan", "zh": "周末计划"}
+    ]
+  },
+  "hope": {
+    "phonetic": "/həʊp/",
+    "phrases": [
+      {"en": "hope to see you soon", "zh": "希望很快见到你"},
+      {"en": "full of hope", "zh": "充满希望"},
+      {"en": "never lose hope", "zh": "永不放弃希望"}
+    ]
+  },
+  "expect": {
+    "phonetic": "/ɪkˈspekt/",
+    "phrases": [
+      {"en": "expect to learn a lot", "zh": "期待学到很多"},
+      {"en": "expect too much", "zh": "期望过高"},
+      {"en": "as expected", "zh": "正如预料的那样"}
+    ]
+  },
+  "culture": {
+    "phonetic": "/ˈkʌltʃə(r)/",
+    "phrases": [
+      {"en": "Chinese culture", "zh": "中国文化"},
+      {"en": "learn about local culture", "zh": "了解当地文化"},
+      {"en": "traditional culture", "zh": "传统文化"}
+    ]
+  },
+  "successful": {
+    "phonetic": "/səkˈsesfl/",
+    "phrases": [
+      {"en": "a successful writer", "zh": "一位成功的作家"},
+      {"en": "be successful in life", "zh": "在人生中取得成功"},
+      {"en": "a successful event", "zh": "一次成功的活动"}
+    ]
+  },
+  "engineer": {
+    "phonetic": "/ˌendʒɪˈnɪə(r)/",
+    "phrases": [
+      {"en": "computer engineer", "zh": "计算机工程师"},
+      {"en": "become an engineer", "zh": "成为一名工程师"},
+      {"en": "chief engineer", "zh": "总工程师"}
+    ]
+  },
+  "violinist": {
+    "phonetic": "/ˌvaɪəˈlɪnɪst/",
+    "phrases": [
+      {"en": "a famous violinist", "zh": "著名的小提琴手"},
+      {"en": "want to be a violinist", "zh": "想当一名小提琴手"},
+      {"en": "young violinist", "zh": "年轻的小提琴演奏家"}
+    ]
+  },
+  "pilot": {
+    "phonetic": "/ˈpaɪlət/",
+    "phrases": [
+      {"en": "an airline pilot", "zh": "民航飞行员"},
+      {"en": "dream of being a pilot", "zh": "梦想当飞行员"},
+      {"en": "train to be a pilot", "zh": "接受飞行员训练"}
+    ]
+  },
+  "scientist": {
+    "phonetic": "/ˈsaɪəntɪst/",
+    "phrases": [
+      {"en": "a great scientist", "zh": "伟大的科学家"},
+      {"en": "young scientists", "zh": "青年科学家"},
+      {"en": "work as a scientist", "zh": "从事科学家工作"}
+    ]
+  },
+  "college": {
+    "phonetic": "/ˈkɒlɪdʒ/",
+    "phrases": [
+      {"en": "go to college", "zh": "上大学"},
+      {"en": "college student", "zh": "大学生"},
+      {"en": "college entrance exam", "zh": "大学入学考试"}
+    ]
+  },
+  "medicine": {
+    "phonetic": "/ˈmedsn/",
+    "phrases": [
+      {"en": "take some medicine", "zh": "吃药"},
+      {"en": "study medicine", "zh": "学医"},
+      {"en": "traditional Chinese medicine", "zh": "中医"}
+    ]
+  },
+  "university": {
+    "phonetic": "/ˌjuːnɪˈvɜːsəti/",
+    "phrases": [
+      {"en": "study at a university", "zh": "在大学学习"},
+      {"en": "university library", "zh": "大学图书馆"},
+      {"en": "enter a good university", "zh": "考入好大学"}
+    ]
+  },
+  "resolution": {
+    "phonetic": "/ˌrezəˈluːʃn/",
+    "phrases": [
+      {"en": "New Year's resolution", "zh": "新年决心"},
+      {"en": "make a resolution", "zh": "下定决心"},
+      {"en": "keep one's resolution", "zh": "坚持决心"}
+    ]
+  },
+  "improve": {
+    "phonetic": "/ɪmˈpruːv/",
+    "phrases": [
+      {"en": "improve my English", "zh": "提高我的英语水平"},
+      {"en": "improve our lives", "zh": "改善我们的生活"},
+      {"en": "improve reading speed", "zh": "提高阅读速度"}
+    ]
+  },
+  "promise": {
+    "phonetic": "/ˈprɒmɪs/",
+    "phrases": [
+      {"en": "make a promise", "zh": "许下诺言"},
+      {"en": "keep a promise", "zh": "信守承诺"},
+      {"en": "promise to work hard", "zh": "承诺努力学习"}
+    ]
+  },
+  "pollution": {
+    "phonetic": "/pəˈluːʃn/",
+    "phrases": [
+      {"en": "air pollution", "zh": "空气污染"},
+      {"en": "reduce water pollution", "zh": "减少水污染"},
+      {"en": "noise pollution", "zh": "噪音污染"}
+    ]
+  },
+  "prediction": {
+    "phonetic": "/prɪˈdɪkʃn/",
+    "phrases": [
+      {"en": "make a prediction", "zh": "做出预测"},
+      {"en": "prediction about the future", "zh": "对未来的预言"},
+      {"en": "weather prediction", "zh": "天气预测"}
+    ]
+  },
+  "future": {
+    "phonetic": "/ˈfjuːtʃə(r)/",
+    "phrases": [
+      {"en": "in the future", "zh": "在将来"},
+      {"en": "in the near future", "zh": "在不久的将来"},
+      {"en": "a bright future", "zh": "光明的未来"}
+    ]
+  },
+  "environment": {
+    "phonetic": "/ɪnˈvaɪrənmənt/",
+    "phrases": [
+      {"en": "protect the environment", "zh": "保护环境"},
+      {"en": "living environment", "zh": "生活环境"},
+      {"en": "friendly to the environment", "zh": "对环境友好"}
+    ]
+  },
+  "planet": {
+    "phonetic": "/ˈplænɪt/",
+    "phrases": [
+      {"en": "live on another planet", "zh": "住在另一颗行星上"},
+      {"en": "save our planet", "zh": "拯救我们的星球"},
+      {"en": "a blue planet", "zh": "一颗蓝色行星"}
+    ]
+  },
+  "earth": {
+    "phonetic": "/ɜːθ/",
+    "phrases": [
+      {"en": "on the earth", "zh": "在地球上"},
+      {"en": "protect the earth", "zh": "保护地球"},
+      {"en": "the earth moves around the sun", "zh": "地球绕太阳转"}
+    ]
+  },
+  "peace": {
+    "phonetic": "/piːs/",
+    "phrases": [
+      {"en": "world peace", "zh": "世界和平"},
+      {"en": "live in peace", "zh": "和平生活"},
+      {"en": "peace and quiet", "zh": "宁静与安宁"}
+    ]
+  },
+  "believe": {
+    "phonetic": "/bɪˈliːv/",
+    "phrases": [
+      {"en": "believe in yourself", "zh": "相信你自己"},
+      {"en": "believe it or not", "zh": "信不信由你"},
+      {"en": "believe what he said", "zh": "相信他说的话"}
+    ]
+  },
+  "possible": {
+    "phonetic": "/ˈpɒsəbl/",
+    "phrases": [
+      {"en": "as soon as possible", "zh": "尽快"},
+      {"en": "make it possible", "zh": "使之成为可能"},
+      {"en": "if possible", "zh": "如果可能的话"}
+    ]
+  },
+  "probably": {
+    "phonetic": "/ˈprɒbəbli/",
+    "phrases": [
+      {"en": "will probably rain", "zh": "很可能会下雨"},
+      {"en": "most probably", "zh": "极有可能"},
+      {"en": "probably be late", "zh": "大概会迟到"}
+    ]
+  },
+  "peel": {
+    "phonetic": "/piːl/",
+    "phrases": [
+      {"en": "peel three bananas", "zh": "剥三根香蕉"},
+      {"en": "peel an apple", "zh": "削苹果皮"},
+      {"en": "peel potatoes", "zh": "给土豆削皮"}
+    ]
+  },
+  "pour": {
+    "phonetic": "/pɔː(r)/",
+    "phrases": [
+      {"en": "pour milk into the blender", "zh": "把牛奶倒进搅拌机"},
+      {"en": "pour a cup of tea", "zh": "倒一杯茶"},
+      {"en": "pour out the water", "zh": "把水倒出来"}
+    ]
+  },
+  "yogurt": {
+    "phonetic": "/ˈjɒɡət/",
+    "phrases": [
+      {"en": "a cup of yogurt", "zh": "一杯酸奶"},
+      {"en": "fruit yogurt", "zh": "水果酸奶"},
+      {"en": "drink yogurt", "zh": "喝酸奶"}
+    ]
+  },
+  "honey": {
+    "phonetic": "/ˈhʌni/",
+    "phrases": [
+      {"en": "a spoon of honey", "zh": "一勺蜂蜜"},
+      {"en": "warm water with honey", "zh": "温蜂蜜水"},
+      {"en": "sweet honey", "zh": "甜甜的蜂蜜"}
+    ]
+  },
+  "spoon": {
+    "phonetic": "/spuːn/",
+    "phrases": [
+      {"en": "a spoon of sugar", "zh": "一勺糖"},
+      {"en": "eat soup with a spoon", "zh": "用勺子喝汤"},
+      {"en": "two spoons of honey", "zh": "两勺蜂蜜"}
+    ]
+  },
+  "add": {
+    "phonetic": "/æd/",
+    "phrases": [
+      {"en": "add some salt", "zh": "加一些盐"},
+      {"en": "add sugar to the milk", "zh": "往牛奶里加糖"},
+      {"en": "add up the numbers", "zh": "把数字加起来"}
+    ]
+  },
+  "finally": {
+    "phonetic": "/ˈfaɪnəli/",
+    "phrases": [
+      {"en": "finally finish the work", "zh": "终于完成了工作"},
+      {"en": "finally arrive home", "zh": "最终回到家"},
+      {"en": "and finally, enjoy it", "zh": "最后，享用它吧"}
+    ]
+  },
+  "salt": {
+    "phonetic": "/sɔːlt/",
+    "phrases": [
+      {"en": "add a little salt", "zh": "加一点盐"},
+      {"en": "too much salt", "zh": "太多盐"},
+      {"en": "salt and pepper", "zh": "盐和胡椒粉"}
+    ]
+  },
+  "traditional": {
+    "phonetic": "/trəˈdɪʃənl/",
+    "phrases": [
+      {"en": "traditional food", "zh": "传统食物"},
+      {"en": "traditional festivals", "zh": "传统节日"},
+      {"en": "traditional Chinese art", "zh": "中国传统艺术"}
+    ]
+  },
+  "celebrate": {
+    "phonetic": "/ˈselɪbreɪt/",
+    "phrases": [
+      {"en": "celebrate a birthday", "zh": "庆祝生日"},
+      {"en": "celebrate the New Year", "zh": "庆祝新年"},
+      {"en": "celebrate the victory", "zh": "庆祝胜利"}
+    ]
+  },
+  "prepare": {
+    "phonetic": "/prɪˈpeə(r)/",
+    "phrases": [
+      {"en": "prepare for an exam", "zh": "准备考试"},
+      {"en": "prepare dinner", "zh": "准备晚饭"},
+      {"en": "be well prepared", "zh": "做好充分准备"}
+    ]
+  },
+  "exam": {
+    "phonetic": "/ɪɡˈzæm/",
+    "phrases": [
+      {"en": "take an exam", "zh": "参加考试"},
+      {"en": "pass the math exam", "zh": "通过数学考试"},
+      {"en": "final exam", "zh": "期末考试"}
+    ]
+  },
+  "available": {
+    "phonetic": "/əˈveɪləbl/",
+    "phrases": [
+      {"en": "be available tomorrow", "zh": "明天有空"},
+      {"en": "not available right now", "zh": "现在没空"},
+      {"en": "available seats", "zh": "空余座位"}
+    ]
+  },
+  "until": {
+    "phonetic": "/ənˈtɪl/",
+    "phrases": [
+      {"en": "not leave until Friday", "zh": "直到周五才离开"},
+      {"en": "wait until tomorrow", "zh": "等到明天"},
+      {"en": "from morning until night", "zh": "从早到晚"}
+    ]
+  },
+  "invite": {
+    "phonetic": "/ɪnˈvaɪt/",
+    "phrases": [
+      {"en": "invite friends to a party", "zh": "邀请朋友参加派对"},
+      {"en": "invite him to dinner", "zh": "请他吃晚饭"},
+      {"en": "invite someone over", "zh": "邀请某人来做客"}
+    ]
+  },
+  "accept": {
+    "phonetic": "/əkˈsept/",
+    "phrases": [
+      {"en": "accept an invitation", "zh": "接受邀请"},
+      {"en": "accept the gift", "zh": "收下礼物"},
+      {"en": "accept one's advice", "zh": "接受建议"}
+    ]
+  },
+  "refuse": {
+    "phonetic": "/rɪˈfjuːz/",
+    "phrases": [
+      {"en": "refuse an invitation", "zh": "拒绝邀请"},
+      {"en": "refuse to give up", "zh": "拒绝放弃"},
+      {"en": "politely refuse", "zh": "礼貌地拒绝"}
+    ]
+  },
+  "reply": {
+    "phonetic": "/rɪˈplaɪ/",
+    "phrases": [
+      {"en": "reply to an email", "zh": "回复电子邮件"},
+      {"en": "reply in writing", "zh": "书面回复"},
+      {"en": "wait for a reply", "zh": "等待答复"}
+    ]
+  },
+  "forward": {
+    "phonetic": "/ˈfɔːwəd/",
+    "phrases": [
+      {"en": "look forward to", "zh": "盼望；期待"},
+      {"en": "move forward", "zh": "向前迈进"},
+      {"en": "forward a message", "zh": "转发消息"}
+    ]
+  },
+  "without": {
+    "phonetic": "/wɪˈðaʊt/",
+    "phrases": [
+      {"en": "without saying goodbye", "zh": "不辞而别"},
+      {"en": "without any help", "zh": "没有任何帮助"},
+      {"en": "live without water", "zh": "离开水生存"}
+    ]
+  },
+  "meeting": {
+    "phonetic": "/ˈmiːtɪŋ/",
+    "phrases": [
+      {"en": "have a class meeting", "zh": "开班会"},
+      {"en": "attend a meeting", "zh": "参加会议"},
+      {"en": "be late for the meeting", "zh": "开会迟到"}
+    ]
+  },
+  "organize": {
+    "phonetic": "/ˈɔːɡənaɪz/",
+    "phrases": [
+      {"en": "organize a class party", "zh": "筹备班级聚会"},
+      {"en": "organize one's notes", "zh": "整理笔记"},
+      {"en": "organize an activity", "zh": "组织一次活动"}
+    ]
+  },
+  "chocolate": {
+    "phonetic": "/ˈtʃɒklət/",
+    "phrases": [
+      {"en": "a bar of chocolate", "zh": "一条巧克力"},
+      {"en": "dark chocolate", "zh": "黑巧克力"},
+      {"en": "chocolate cake", "zh": "巧克力蛋糕"}
+    ]
+  },
+  "upset": {
+    "phonetic": "/ʌpˈset/",
+    "phrases": [
+      {"en": "feel upset", "zh": "感到沮丧"},
+      {"en": "be upset about the grade", "zh": "为成绩难过"},
+      {"en": "look really upset", "zh": "看起来很难过"}
+    ]
+  },
+  "advice": {
+    "phonetic": "/ədˈvaɪs/",
+    "phrases": [
+      {"en": "a piece of advice", "zh": "一条建议"},
+      {"en": "ask for advice", "zh": "寻求建议"},
+      {"en": "follow the teacher's advice", "zh": "听从老师的建议"}
+    ]
+  },
+  "travel": {
+    "phonetic": "/ˈtrævl/",
+    "phrases": [
+      {"en": "travel around the world", "zh": "环游世界"},
+      {"en": "travel by train", "zh": "乘火车旅行"},
+      {"en": "space travel", "zh": "太空旅行"}
+    ]
+  },
+  "expert": {
+    "phonetic": "/ˈekspɜːt/",
+    "phrases": [
+      {"en": "talk to an expert", "zh": "咨询专家"},
+      {"en": "an expert in science", "zh": "科学领域的专家"},
+      {"en": "medical expert", "zh": "医学专家"}
+    ]
+  },
+  "unless": {
+    "phonetic": "/ənˈles/",
+    "phrases": [
+      {"en": "unless we talk to someone", "zh": "除非我们找人倾诉"},
+      {"en": "unless it rains", "zh": "除非下雨"},
+      {"en": "unless you study hard", "zh": "除非你努力学习"}
+    ]
+  },
+  "mistake": {
+    "phonetic": "/mɪˈsteɪk/",
+    "phrases": [
+      {"en": "make a mistake", "zh": "犯错误"},
+      {"en": "by mistake", "zh": "错误地；无意中"},
+      {"en": "learn from mistakes", "zh": "从错误中学习"}
+    ]
+  },
+  "advise": {
+    "phonetic": "/ədˈvaɪz/",
+    "phrases": [
+      {"en": "advise him to rest", "zh": "建议他休息"},
+      {"en": "advise students on reading", "zh": "指导学生阅读"},
+      {"en": "strongly advise", "zh": "强烈建议"}
+    ]
+  }
+}

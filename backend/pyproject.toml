@@ -12,6 +12,7 @@ dependencies = [
 voice = ["silero-vad>=5", "onnxruntime>=1.20", "funasr>=1.2", "torch>=2.5", "torchaudio>=2.5", "soundfile>=0.13"]
 kokoro = ["kokoro>=0.9", "soundfile>=0.13"]
 qwen-tts = ["faster-qwen3-tts>=0.5.4", "transformers>=5.15.1,<5.16"]  # transformers 5.16+ 与 qwen-tts-hf 的 Tokenizer 不兼容
+voxcpm2 = ["voxcpm>=2.0.3", "soxr>=1.0"]
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.25", "websockets>=14", "ruff>=0.11"]
 [tool.pytest.ini_options]

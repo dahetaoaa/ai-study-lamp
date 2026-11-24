@@ -19,6 +19,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
+from app.grading.bank import normalize_section_title
 from app.vision.freeform_ink_gate import _normalize_ocr_box, prepare_freeform_answer_blocks, visual_span_x
 
 QNUM_RE = re.compile(
@@ -803,6 +804,7 @@ def build_freeform_page_from_vlm_json(
             "id": qid,
             "number": qno,
             "type": qtype,
+            "section": normalize_section_title(rq.get("section")),
             "stem": str(rq.get("stem") or "").strip() or f"第 {qno} 题",
             "options": rq.get("options") if isinstance(rq.get("options"), list) else None,
             "tag": str(rq.get("tag") or ("几何与图象题" if has_diagram else "")),
@@ -1260,11 +1262,22 @@ def build_freeform_page_from_lines(
     # 6) 组装常规题 + 嵌入式题，按页面阅读顺序统一输出
     parsed_items: list[tuple[float, dict]] = []
 
+    # 辅助函数：查找某行之前最近的有效大题标题（跳过卷面总分部与纯分值说明行）
+    def _resolve_section_title(start_r: int) -> str:
+        for ri in range(min(start_r - 1, n_rows - 1), -1, -1):
+            if row_tags[ri] != "section":
+                continue
+            title = normalize_section_title(rows[ri]["text"])
+            if title:
+                return title
+        return ""
+
     # 6a) 嵌入式题组（七选五/五选五）
     for ps in passage_spans:
         if ps["kind"] != "embed":
             continue
         pid, pool_opts, ptext = ps["pid"], ps["pool_opts"], ps["passage_text"]
+        embed_sec = _resolve_section_title(ps["start_row"]) or "任务型阅读"
         for val, r_sub in ps["seq_hits"]:
             qno = str(val)
             (bx0, by0, bx1, by1), (ax0, ay0, ax1, ay1) = _locate_embedded_blank_box(
@@ -1276,6 +1289,7 @@ def build_freeform_page_from_lines(
                     {
                         "number": qno,
                         "type": "choice",
+                        "section": embed_sec,
                         "stem": _extract_cloze_context(ptext, qno) or f"第 {qno} 题",
                         "options": pool_opts,
                         "passage_id": pid,
@@ -1302,6 +1316,8 @@ def build_freeform_page_from_lines(
             if row_tags[ri] == "section":
                 return None
         return best_ps["pid"]
+
+    passage_kind_by_pid = {ps["pid"]: ps.get("kind") for ps in passage_spans}
 
     cloze_boxes_by_pid = {
         ps["pid"]: ps.get("cloze_boxes") or {}
@@ -1620,9 +1636,18 @@ def build_freeform_page_from_lines(
                 out_x1 = min(page_w * 0.95, max(x1, int(page_w * 0.72)))
             q_bbox = [x0, out_y0, out_x1, out_y1]
 
+        sec_title = _resolve_section_title(qp["r_start"])
+        if not sec_title and pid:
+            pkind = passage_kind_by_pid.get(pid)
+            if pkind == "cloze":
+                sec_title = "完形填空"
+            elif pkind == "read":
+                sec_title = "阅读理解"
+
         q_entry = {
             "number": qno,
             "type": qtype,
+            "section": sec_title,
             "stem": clean_stem,
             "options": opts or None,
             "passage_id": pid,

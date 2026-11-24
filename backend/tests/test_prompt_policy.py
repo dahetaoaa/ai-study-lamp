@@ -178,6 +178,47 @@ async def test_capture_clears_previous_question_selection():
     assert s.data["active_capture_id"] == "third"
 
 
+async def test_dialogue_state_tracks_ladder_barge_in_and_temperature():
+    c, s = make_voice()
+    s.data["questions"]["m2"] = {
+        "capture_id": "new",
+        "no": "2",
+        "qtype": "math",
+        "stem": "解方程 x²=3x",
+        "status": "wrong",
+        "student_raw": "两边同时除以x，得x=3",
+        "source": "cloud_llm",
+        "model_answer": "x₁=0, x₂=3",
+        "error_note": "丢了x=0这个根",
+        "error_step_desc": "两边同时除以x",
+        "step_diagnosis": {"orig_roots": ["0", "3"], "next_roots": ["3"], "summary": "解集变小，丢根"},
+        "explain_text": "先移项再提公因式。",
+    }
+    captured = []
+
+    async def stream(messages, **kwargs):
+        captured.append((messages, kwargs))
+        yield "第二步你把两边同时除以x，除以一个数前要先确认什么？"
+
+    c.clients.stream = stream
+    await c.chat("第2题我怎么错了？", scope="question", question_uid="m2", speak=False)
+    await asyncio.wait_for(c.task, 2)
+    sys0 = captured[-1][0][0]["content"]
+    assert captured[-1][1]["temperature"] == 0.45
+    assert "解集变小，丢根" in sys0
+    assert '"已进行轮次": 0' in sys0 and "第1轮（定位提问）" in sys0
+
+    # 模拟上一条助手回答被打断，学生插话进入第2轮
+    s.data["threads"]["m2"][-1]["interrupted"] = True
+    await c.chat("是不是不能除以0？", scope="question", question_uid="m2", speak=False, is_barge_in=True)
+    await asyncio.wait_for(c.task, 2)
+    msgs1 = captured[-1][0]
+    assert '"已进行轮次": 1' in msgs1[0]["content"]
+    assert '"上一轮被打断": true' in msgs1[0]["content"]
+    assert "（此处被学生打断）" in msgs1[2]["content"]
+    await c.close()
+
+
 @pytest.mark.cloud
 @pytest.mark.skipif(os.environ.get("RUN_CLOUD_TESTS") != "1", reason="需显式启用真实云端测试")
 async def test_cloud_solves_without_reference_and_requests_missing_information():

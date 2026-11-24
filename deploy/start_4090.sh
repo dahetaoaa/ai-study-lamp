@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 线上三vLLM常驻编排（单张 RTX 4090D 24GB 实测共存）：
-# 8001 手写识别 Qwen3.5-2B + 8002 整页OCR定位 PaddleOCR-VL-1.5 + 8003 语音识别 Qwen3-ASR-1.7B + 8000 FastAPI(含Qwen3-TTS)
+# 8001 手写识别 Qwen3.5-2B + 8002 整页OCR定位 PaddleOCR-VL-1.6 + 8003 语音识别 Qwen3-ASR-1.7B + 8000 FastAPI(含VoxCPM2 TTS)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEFAULT_VLLM="vllm"; [ -x "$ROOT/.venv-vllm/bin/vllm" ] && DEFAULT_VLLM="$ROOT/.venv-vllm/bin/vllm"
@@ -12,7 +12,14 @@ local_or() { [ -d "$ROOT/models/$1" ] && echo "$ROOT/models/$1" || echo "$2"; }
 HWR_MODEL_PATH="${HWR_MODEL_PATH:-$(local_or Qwen3.5-2B Qwen/Qwen3.5-2B)}"
 OCR_MODEL_PATH="${OCR_MODEL_PATH:-$(local_or PaddleOCR-VL-1.6 PaddlePaddle/PaddleOCR-VL-1.6)}"
 ASR_MODEL_PATH="${ASR_MODEL_PATH:-$(local_or Qwen3-ASR-1.7B Qwen/Qwen3-ASR-1.7B)}"
-TTS_MODEL="${TTS_MODEL:-$(local_or Qwen3-TTS-12Hz-1.7B-CustomVoice Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)}"
+TTS_PROVIDER="${TTS_PROVIDER:-voxcpm2}"
+if [ "$TTS_PROVIDER" = "voxcpm2" ]; then
+  TTS_SPEED="${TTS_SPEED:-1.0}"
+  TTS_MODEL="${TTS_MODEL:-$(local_or VoxCPM2 openbmb/VoxCPM2)}"
+else
+  TTS_SPEED="${TTS_SPEED:-1.0}"
+  TTS_MODEL="${TTS_MODEL:-$(local_or Qwen3-TTS-12Hz-1.7B-CustomVoice Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)}"
+fi
 # 没有系统 gcc 时，Triton 用 ziglang 的 zig cc 编译（见 deploy/bin/cc）
 if ! command -v gcc >/dev/null && [ -z "${CC:-}" ] && "$ROOT/.venv-vllm/bin/python" -c "import ziglang" 2>/dev/null; then
   export CC="$ROOT/deploy/bin/cc"
@@ -86,11 +93,11 @@ wait_ready "${pids[2]}" "http://127.0.0.1:$ASR_PORT/health" '语音识别服务'
 # 显式覆盖Mac .env中的云端HWR、OCR与CPU语音选项，但不改文件。
 export HWR_BASE_URL="http://127.0.0.1:$HWR_PORT/v1" HWR_MODEL=Qwen3.5-2B
 export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.6
-export FREEFORM_ONLY="${FREEFORM_ONLY:-false}"
+export FREEFORM_ONLY="${FREEFORM_ONLY:-true}"
 export QUESTION_BANK_ENABLED="${QUESTION_BANK_ENABLED:-true}"
 export HWR_API_KEY='' STT_PROVIDER=qwen3_asr STT_MODEL=Qwen3-ASR-1.7B
 export STT_BASE_URL="http://127.0.0.1:$ASR_PORT/v1" STT_DEVICE=cuda
-export TTS_PROVIDER="${TTS_PROVIDER:-qwen3_tts}" TTS_VOICE="${TTS_VOICE:-Vivian}"
+export TTS_PROVIDER TTS_VOICE="${TTS_VOICE:-Vivian}" TTS_SPEED
 export TTS_WARMUP="${TTS_WARMUP:-true}"
 export TTS_MODEL HF_HUB_OFFLINE=1
 echo '启动单worker FastAPI……'

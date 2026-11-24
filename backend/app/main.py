@@ -27,10 +27,12 @@ from app.config import ROOT, Settings
 from app.engine import Engine
 from app.grading.client import ModelClients
 from app.knowledge.service import get_overview_payload, get_subject_graph
+from app.notes import NOTE_TEMPLATE
 from app.state import Session
 from app.vision.camera import Camera
 from app.vision.matcher import TemplateLibrary
 from app.vision.recorder import Recorder, RecordingError
+from app.vocab import VocabController
 from app.voice.controller import VoiceController
 from app.voice.vad import SileroVAD
 
@@ -72,6 +74,9 @@ def create_app(settings=None):
         app.state.recorder = Recorder(settings, app.state.camera, app.state.engine.stability.parameters())
         app.state.engine.recorder = app.state.recorder
         app.state.voice = VoiceController(settings, app.state.session, app.state.clients)
+        app.state.vocab = VocabController(app.state.session, app.state.voice)
+        app.state.voice.vocab_handler = app.state.vocab.submit_answer
+        app.state.voice.vocab_context_provider = app.state.vocab.current_asr_context
         app.state.stream_count = 0
         app.state.resized_cache = {}
         app.state.camera.start()
@@ -84,6 +89,7 @@ def create_app(settings=None):
             yield
         finally:
             await app.state.engine.close()
+            await app.state.vocab.close()
             try:
                 await asyncio.to_thread(app.state.recorder.stop, "shutdown")
             except RecordingError:
@@ -130,6 +136,14 @@ def create_app(settings=None):
                 "voice": "TTS可由TTS_WARMUP启动预热；失败标红但保留文字服务。远程STT不在后端加载。",
                 "tts_warmed": state.voice.tts.warmed,
                 "tts_warmup_ms": state.voice.tts.warmup_ms,
+                "tts_provider": settings.tts_provider,
+                "tts_sample_rate": state.voice.tts.sample_rate,
+                "tts_speed": settings.tts_speed,
+                "tts_voice_mode": (
+                    state.voice.tts.prompt_cache.get("mode", "continuation")
+                    if state.voice.tts.prompt_cache is not None else
+                    "voice_design" if settings.tts_provider == "voxcpm2" else settings.tts_provider
+                ),
                 "voice_loaded": {
                     "stt": state.voice.stt.model is not None,
                     "tts": state.voice.tts.model is not None,
@@ -172,6 +186,35 @@ def create_app(settings=None):
         if subject not in ("math", "en"):
             raise HTTPException(404, "不支持的学科图谱")
         return get_subject_graph(subject, app.state.session.data)
+
+    @app.get("/api/vocab/catalog")
+    async def vocab_catalog():
+        cat = app.state.vocab.bank.catalog()
+        cat["mistakes"] = app.state.vocab.mistakes.list_mistakes()
+        cat["mistakes_count"] = app.state.vocab.mistakes.count()
+        return cat
+
+    @app.get("/api/vocab/unit/{unit_id}")
+    async def vocab_unit(unit_id: str):
+        if unit_id == "mistakes":
+            words = app.state.vocab.mistakes.list_mistakes()
+            return {"unit_id": "mistakes", "label": "单词错题本", "words": words}
+        if unit_id not in app.state.vocab.bank.units:
+            raise HTTPException(404, "单元不存在")
+        label, words = app.state.vocab.bank.unit_words(unit_id)
+        return {"unit_id": unit_id, "label": label, "words": words}
+
+    @app.get("/api/vocab/mistakes")
+    async def vocab_mistakes():
+        return {
+            "mistakes": app.state.vocab.mistakes.list_mistakes(),
+            "count": app.state.vocab.mistakes.count(),
+        }
+
+    @app.delete("/api/vocab/mistakes/{word_key}")
+    async def vocab_delete_mistake(word_key: str):
+        await app.state.vocab.remove_mistake(word_key)
+        return {"ok": True, "count": app.state.vocab.mistakes.count()}
 
     async def recording_call(fn, *args):
         try:
@@ -243,6 +286,42 @@ def create_app(settings=None):
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
 
+    @app.get("/api/notes/template")
+    async def notes_template():
+        return NOTE_TEMPLATE
+
+    @app.post("/api/notes/capture")
+    async def notes_capture():
+        try:
+            return await app.state.engine.capture_note(source="manual")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/notes/upload")
+    async def notes_upload(file: UploadFile = File(...)):
+        data = await file.read(settings.max_upload_bytes + 1)
+        await file.close()
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(413, "图片不能超过20MB")
+        try:
+            image = await asyncio.to_thread(decode_image, data)
+        except (ValueError, cv2.error):
+            raise HTTPException(400, "请上传有效的JPG或PNG图片")
+        if app.state.camera.backend == "mock":
+            await asyncio.to_thread(app.state.camera.inject, image)
+        return await app.state.engine.capture_note(image, source="upload")
+
+    @app.get("/api/notes/{note_id}.jpg")
+    async def note_image(note_id: str):
+        cap = app.state.engine.note_captures.get(note_id)
+        if cap is None:
+            raise HTTPException(404, "笔记抓拍已过期或不存在")
+        return Response(
+            cap["jpeg"],
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
     def resize_jpeg(jpeg, width):
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         resized = cv2.resize(image, (width, round(image.shape[0] * width / image.shape[1])))
@@ -296,27 +375,66 @@ def create_app(settings=None):
         if typ == "session.set_mode":
             mode = session.data["mode"]
             was_auto = mode["auto_capture"]
+            was_target = mode.get("capture_target", "homework")
             for key in ("auto_capture", "auto_grade"):
                 if key in data and isinstance(data[key], bool):
                     mode[key] = data[key]
-            if mode["auto_capture"] != was_auto:
+            if data.get("capture_target") in ("homework", "notes"):
+                mode["capture_target"] = data["capture_target"]
+            if data.get("voice_target") in ("chat", "vocab"):
+                mode["voice_target"] = data["voice_target"]
+            if mode["auto_capture"] != was_auto or mode.get("capture_target") != was_target:
                 await engine.reset_detector()
             if data.get("voice_mode") in ("vad", "ptt", "off"):
                 mode["voice_mode"] = data["voice_mode"]
             await session.emit(session.snapshot())
+        elif typ == "vocab.start":
+            session.data["mode"]["voice_target"] = "vocab"
+            await app.state.vocab.start(
+                mode=str(data.get("mode") or "shadow"),
+                source=str(data.get("source") or "en_9_u5"),
+                count=int(data.get("count") or 12),
+                speak=bool(data.get("speak", True)),
+            )
+        elif typ == "vocab.stop":
+            await app.state.vocab.stop()
+        elif typ == "vocab.answer":
+            await app.state.vocab.submit_answer(str(data.get("text") or ""), speak=bool(data.get("speak", True)))
+        elif typ == "vocab.speak":
+            pidx = data.get("phrase_index")
+            await app.state.vocab.speak_current(phrase_index=int(pidx) if isinstance(pidx, int) else None)
+        elif typ == "vocab.next":
+            await app.state.vocab.next_word(speak=bool(data.get("speak", True)))
+        elif typ == "vocab.skip":
+            await app.state.vocab.reveal_or_skip(speak=bool(data.get("speak", True)))
+        elif typ == "vocab.remove_mistake":
+            await app.state.vocab.remove_mistake(str(data.get("word_key") or ""))
         elif typ == "camera.capture":
             await engine.capture(grade=bool(data.get("grade", True)))
+        elif typ == "notes.capture":
+            await engine.capture_note(source="manual")
+        elif typ == "notes.select":
+            nid = data.get("note_id")
+            if nid is not None and nid not in session.data["notes"]:
+                await session.error("UNKNOWN_NOTE", "笔记记录不存在")
+                return
+            session.data["active_note_id"] = nid
+            await session.emit(session.snapshot())
         elif typ == "session.grade_current":
             await engine.grade_current()
         elif typ == "session.reset":
-            for task in tuple(engine.tasks.values()):
+            all_tasks = tuple(engine.tasks.values()) + tuple(engine.note_tasks.values())
+            for task in all_tasks:
                 task.cancel()
-            await asyncio.gather(*tuple(engine.tasks.values()), return_exceptions=True)
+            await asyncio.gather(*all_tasks, return_exceptions=True)
             await voice.interrupt("reset")
+            await app.state.vocab.close()
             seq = session.data["turn_seq"]
             session.reset()
             session.data["turn_seq"] = seq
+            app.state.vocab._init_state()
             engine.captures.clear()
+            engine.note_captures.clear()
             await engine.reset_detector()
             session.data["recording"] = app.state.recorder.status()
             await session.emit(session.snapshot())

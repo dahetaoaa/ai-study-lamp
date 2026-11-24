@@ -414,6 +414,10 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
         round((math_lit + en_lit) * 100 / (math_tot + en_tot)) if (math_tot + en_tot) else 74
     )
 
+    notes_map = (session_data or {}).get("notes") or {}
+    evaluated_notes = [n for n in notes_map.values() if isinstance(n, dict) and n.get("status") == "done" and isinstance(n.get("score"), (int, float))]
+    latest_note_score = int(evaluated_notes[-1]["score"]) if evaluated_notes else 78
+
     return {
         "student": {
             "name": "小宇",
@@ -430,8 +434,12 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
                 "questions_done": len(done_qs),
                 "questions_total": len(scored_qs),
             },
-            "notes": {"last_score": 78},
-            "vocab": {"recommend_count": 12, "unit": "九全 Unit 5"},
+            "notes": {"last_score": latest_note_score, "checked_count": len(evaluated_notes)},
+            "vocab": {
+                "recommend_count": 12,
+                "unit": "九全 Unit 5",
+                "mistakes_count": int(((session_data or {}).get("vocab") or {}).get("mistakes_count", 0)),
+            },
             "mistakes": {"due_count": 4 + len(wrong_qs), "session_wrong": len(wrong_qs)},
         },
         "subjects": {

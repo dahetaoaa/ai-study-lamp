@@ -1063,3 +1063,181 @@ class PageOCRClient:
         if 0 <= start < end:
             text = text[start : end + 1]
         return json.loads(text)
+
+    async def extract_plain_text(
+        self,
+        image: np.ndarray,
+        *,
+        pre_rectified: tuple[np.ndarray, np.ndarray, Any, int, int] | None = None,
+    ) -> tuple[str, str]:
+        """提取整页课堂笔记纯文本正文（优先本地 PaddleOCR-VL Spotting，回退 VLM 转录）。"""
+        started = __import__("time").perf_counter()
+        if pre_rectified is not None:
+            warped, _, _, page_w, page_h = pre_rectified
+        else:
+            warped, _, _, page_w, page_h = await asyncio.to_thread(rectify_paper, image)
+
+        s = self.clients.settings
+        ocr_source = "none"
+        plain_text = ""
+
+        # 路径 A：本地 PaddleOCR-VL（8002）整页分块 Spotting 并按阅读顺序拼装纯文本
+        if (
+            (self.clients.health.get("ocr_vllm") or getattr(s, "freeform_ocr_provider", "auto") == "ocr_vllm")
+            and "paddleocr" in s.ocr_model.lower()
+        ):
+            try:
+                plain_text = await self._call_paddle_plain_text(warped, page_w, page_h)
+                if plain_text.strip():
+                    self.clients.health["ocr_vllm"] = True
+                    ocr_source = f"ocr_vllm:{s.ocr_model}"
+            except Exception as exc:  # noqa: BLE001
+                log.warning("笔记专用OCR调用失败，转入VLM回退：%s", type(exc).__name__)
+
+        # 路径 B：回退多模态视觉模型（本地 8001 Qwen3.5-2B 或云端 VL）直接转录笔记正文
+        if not plain_text.strip():
+            full_b64 = await asyncio.to_thread(_encode_full_page_b64, warped, page_w, page_h)
+            if full_b64:
+                for name, base_url, model_name, headers, timeout_s in self._vlm_candidates():
+                    try:
+                        txt = await self._call_vlm_plain_text(base_url, model_name, headers, full_b64, timeout_s)
+                        if txt.strip():
+                            plain_text = txt.strip()
+                            ocr_source = f"{name}:{model_name}"
+                            break
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("笔记VLM转录 (%s/%s) 失败：%s", name, model_name, type(exc).__name__)
+
+        timing("note_ocr", round((__import__("time").perf_counter() - started) * 1000, 1),
+               source=ocr_source, chars=len(plain_text))
+        return plain_text.strip(), ocr_source
+
+    async def _call_paddle_plain_text(self, warped: np.ndarray, page_w: int, page_h: int) -> str:
+        s = self.clients.settings
+        requested_chunks = int(getattr(s, "ocr_parallel_chunks", 4) or 1)
+        if page_h >= 900 and requested_chunks >= 2:
+            def _make_chunks() -> list[tuple[int, int, np.ndarray]]:
+                row_ink, row_smooth, n_segs, h_cov, active, bands = _extract_ink_profile(warped)
+                parallel_chunks = _effective_spotting_chunks(warped, requested_chunks, bands=bands)
+                if parallel_chunks < 2:
+                    return [(0, page_h, warped)]
+                splits = _compute_equal_ink_splits_from_profile(
+                    page_h, page_w, parallel_chunks, 0.05, row_ink, row_smooth, n_segs, h_cov, active, bands
+                )
+                bounds: list[tuple[int, int]] = []
+                prev_y = 0
+                for sy in splits:
+                    bounds.append(
+                        (max(0, prev_y - SPOTTING_OVERLAP_HALF_PX), min(page_h, sy + SPOTTING_OVERLAP_HALF_PX))
+                    )
+                    prev_y = sy
+                bounds.append((max(0, prev_y - SPOTTING_OVERLAP_HALF_PX), page_h))
+                return [(cy0, cy1, warped[cy0:cy1, :]) for cy0, cy1 in bounds]
+
+            chunks = await asyncio.to_thread(_make_chunks)
+        else:
+            chunks = [(0, page_h, warped)]
+
+        chunk_max_tokens = 2800 if len(chunks) == 1 else 1200
+
+        async def _run_chunk(raw_sub: np.ndarray) -> str:
+            txt, fin, aborted = await self._post_spotting_chunk_with_meta(raw_sub, max_tokens=chunk_max_tokens)
+            if not (aborted or has_spotting_repetition(txt, finish_reason=fin)):
+                return txt
+            txt_alt, fin_alt, aborted_alt = await self._post_spotting_chunk_with_meta(
+                raw_sub,
+                max_tokens=chunk_max_tokens,
+                target_w=840,
+                max_pixels=750_000,
+                repetition_penalty=1.02,
+            )
+            if not (aborted_alt or has_spotting_repetition(txt_alt, finish_reason=fin_alt)):
+                return txt_alt
+            return max((txt, txt_alt), key=lambda t: sum(1 for ln in t.splitlines() if "<|LOC_" in ln))
+
+        tasks = [asyncio.create_task(_run_chunk(raw_sub)) for _, _, raw_sub in chunks]
+        try:
+            raw_texts = await asyncio.gather(*tasks)
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        parsed_chunks: list[tuple[int, int, list[dict[str, Any]]]] = []
+        for (cy0, cy1, _), raw_txt in zip(chunks, raw_texts):
+            c_blocks = _parse_paddle_vl_blocks(raw_txt, page_w, cy1 - cy0)
+            parsed_chunks.append((cy0, cy1, [b for b in c_blocks if isinstance(b, dict) and "box" in b]))
+
+        merged = merge_chunk_blocks(parsed_chunks, page_w, page_h, dedup_overlap=len(chunks) > 1)
+        if merged:
+            return _blocks_to_plain_text(merged)
+        return "\n".join(ln.strip() for ln in _strip_ocr_tags("\n".join(raw_texts)).splitlines() if ln.strip())
+
+    async def _call_vlm_plain_text(
+        self, base_url: str, model_name: str, headers: dict, b64_url: str, timeout_s: float
+    ) -> str:
+        prompt = (
+            "请按阅读顺序逐行完整转录这张学生笔记中的所有手写与印刷文字、标题、序号和数学公式。"
+            "只输出笔记正文纯文本，保持原有分层与换行，不要点评、不要补充不存在的内容、不要输出代码块。"
+        )
+        payload = {
+            "model": model_name,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": b64_url}},
+                        {"type": "text", "text": prompt},
+                    ],
+                }
+            ],
+            "max_tokens": 2000,
+            "temperature": 0.0,
+            "stream": False,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "enable_thinking": False,
+        }
+        response = await self.clients.http.post(
+            base_url.rstrip("/") + "/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=timeout_s,
+        )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
+        return _strip_ocr_tags(str(content or "")).strip()
+
+
+def _blocks_to_plain_text(blocks: list[dict[str, Any]]) -> str:
+    """将带坐标的 OCR 块按从上到下、同行从左到右拼装为干净的笔记正文。"""
+    items = []
+    for b in blocks:
+        box = b.get("box")
+        txt = _strip_ocr_tags(str(b.get("text") or "")).strip()
+        if not box or len(box) != 4 or not txt:
+            continue
+        x0, y0, x1, y1 = box
+        items.append((0.5 * (y0 + y1), max(12.0, float(y1 - y0)), float(x0), txt))
+    if not items:
+        return ""
+    items.sort(key=lambda it: (it[0], it[2]))
+    rows: list[list[tuple[float, float, float, str]]] = []
+    for it in items:
+        yc, h, _, _ = it
+        if not rows:
+            rows.append([it])
+            continue
+        ref_y = sum(r[0] for r in rows[-1]) / len(rows[-1])
+        ref_h = max(r[1] for r in rows[-1])
+        if abs(yc - ref_y) <= max(14.0, 0.55 * max(h, ref_h)):
+            rows[-1].append(it)
+        else:
+            rows.append([it])
+    lines = []
+    for row in rows:
+        row.sort(key=lambda it: it[2])
+        line = " ".join(it[3] for it in row).strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)

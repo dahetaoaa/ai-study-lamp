@@ -1,0 +1,900 @@
+{
+  "good": {
+    "phonetic": "/ɡʊd/",
+    "phrases": [
+      {"en": "be good at", "zh": "擅长"},
+      {"en": "good morning", "zh": "早上好"},
+      {"en": "be good for", "zh": "对……有好处"}
+    ]
+  },
+  "morning": {
+    "phonetic": "/ˈmɔːrnɪŋ/",
+    "phrases": [
+      {"en": "in the morning", "zh": "在早上"},
+      {"en": "good morning", "zh": "早上好"},
+      {"en": "tomorrow morning", "zh": "明天早上"}
+    ]
+  },
+  "hi": {
+    "phonetic": "/haɪ/",
+    "phrases": [
+      {"en": "say hi to", "zh": "向……打招呼"},
+      {"en": "hi there", "zh": "嗨，你好"}
+    ]
+  },
+  "hello": {
+    "phonetic": "/həˈloʊ/",
+    "phrases": [
+      {"en": "say hello to", "zh": "向……问好"},
+      {"en": "hello everyone", "zh": "大家好"}
+    ]
+  },
+  "afternoon": {
+    "phonetic": "/ˌæftərˈnuːn/",
+    "phrases": [
+      {"en": "in the afternoon", "zh": "在下午"},
+      {"en": "good afternoon", "zh": "下午好"},
+      {"en": "this afternoon", "zh": "今天下午"}
+    ]
+  },
+  "evening": {
+    "phonetic": "/ˈiːvnɪŋ/",
+    "phrases": [
+      {"en": "in the evening", "zh": "在晚上"},
+      {"en": "good evening", "zh": "晚上好"},
+      {"en": "yesterday evening", "zh": "昨天晚上"}
+    ]
+  },
+  "how": {
+    "phonetic": "/haʊ/",
+    "phrases": [
+      {"en": "how are you", "zh": "你好吗"},
+      {"en": "how old", "zh": "多大年纪"},
+      {"en": "how much", "zh": "多少钱"}
+    ]
+  },
+  "fine": {
+    "phonetic": "/faɪn/",
+    "phrases": [
+      {"en": "a fine day", "zh": "晴朗的一天"},
+      {"en": "I am fine", "zh": "我很好"},
+      {"en": "feel fine", "zh": "感觉良好"}
+    ]
+  },
+  "thanks": {
+    "phonetic": "/θæŋks/",
+    "phrases": [
+      {"en": "thanks a lot", "zh": "非常感谢"},
+      {"en": "thanks for your help", "zh": "谢谢你的帮助"},
+      {"en": "many thanks", "zh": "多谢"}
+    ]
+  },
+  "ok": {
+    "phonetic": "/ˌoʊˈkeɪ/",
+    "phrases": [
+      {"en": "that's OK", "zh": "没关系"},
+      {"en": "be OK with", "zh": "同意；觉得可以"}
+    ]
+  },
+  "what": {
+    "phonetic": "/wɒt/",
+    "phrases": [
+      {"en": "what color", "zh": "什么颜色"},
+      {"en": "what about", "zh": "……怎么样"},
+      {"en": "what's your name", "zh": "你叫什么名字"}
+    ]
+  },
+  "this": {
+    "phonetic": "/ðɪs/",
+    "phrases": [
+      {"en": "this morning", "zh": "今天早上"},
+      {"en": "this way", "zh": "这边走"},
+      {"en": "this weekend", "zh": "这个周末"}
+    ]
+  },
+  "that": {
+    "phonetic": "/ðæt/",
+    "phrases": [
+      {"en": "that's right", "zh": "那是对的"},
+      {"en": "that's all", "zh": "就这些"},
+      {"en": "that day", "zh": "那一天"}
+    ]
+  },
+  "in": {
+    "phonetic": "/ɪn/",
+    "phrases": [
+      {"en": "in English", "zh": "用英语"},
+      {"en": "in the classroom", "zh": "在教室里"},
+      {"en": "in time", "zh": "及时"}
+    ]
+  },
+  "english": {
+    "phonetic": "/ˈɪŋɡlɪʃ/",
+    "phrases": [
+      {"en": "in English", "zh": "用英语"},
+      {"en": "speak English", "zh": "说英语"},
+      {"en": "English class", "zh": "英语课"}
+    ]
+  },
+  "map": {
+    "phonetic": "/mæp/",
+    "phrases": [
+      {"en": "a map of China", "zh": "一张中国地图"},
+      {"en": "world map", "zh": "世界地图"},
+      {"en": "read a map", "zh": "看地图"}
+    ]
+  },
+  "ruler": {
+    "phonetic": "/ˈruːlər/",
+    "phrases": [
+      {"en": "a long ruler", "zh": "一把长尺子"},
+      {"en": "use a ruler", "zh": "用尺子"}
+    ]
+  },
+  "orange": {
+    "phonetic": "/ˈɒrɪndʒ/",
+    "phrases": [
+      {"en": "orange juice", "zh": "橙汁"},
+      {"en": "an orange", "zh": "一个橙子"},
+      {"en": "an orange jacket", "zh": "一件橙色夹克"}
+    ]
+  },
+  "jacket": {
+    "phonetic": "/ˈdʒækɪt/",
+    "phrases": [
+      {"en": "a black jacket", "zh": "一件黑色夹克"},
+      {"en": "put on a jacket", "zh": "穿上夹克"}
+    ]
+  },
+  "spell": {
+    "phonetic": "/spel/",
+    "phrases": [
+      {"en": "spell the word", "zh": "拼写这个词"},
+      {"en": "spell your name", "zh": "拼写你的名字"}
+    ]
+  },
+  "color": {
+    "phonetic": "/ˈkʌlər/",
+    "phrases": [
+      {"en": "what color", "zh": "什么颜色"},
+      {"en": "favorite color", "zh": "最喜欢的颜色"},
+      {"en": "in different colors", "zh": "不同颜色的"}
+    ]
+  },
+  "red": {
+    "phonetic": "/red/",
+    "phrases": [
+      {"en": "red apple", "zh": "红苹果"},
+      {"en": "in red", "zh": "穿着红色衣服"},
+      {"en": "red light", "zh": "红灯"}
+    ]
+  },
+  "yellow": {
+    "phonetic": "/ˈjeloʊ/",
+    "phrases": [
+      {"en": "yellow banana", "zh": "黄色香蕉"},
+      {"en": "a yellow skirt", "zh": "一条黄裙子"}
+    ]
+  },
+  "green": {
+    "phonetic": "/ɡriːn/",
+    "phrases": [
+      {"en": "green tea", "zh": "绿茶"},
+      {"en": "green light", "zh": "绿灯"},
+      {"en": "green leaves", "zh": "绿叶"}
+    ]
+  },
+  "blue": {
+    "phonetic": "/bluː/",
+    "phrases": [
+      {"en": "blue sky", "zh": "蓝天"},
+      {"en": "in blue", "zh": "穿着蓝色衣服"}
+    ]
+  },
+  "black": {
+    "phonetic": "/blæk/",
+    "phrases": [
+      {"en": "black and white", "zh": "黑白的"},
+      {"en": "black hair", "zh": "黑头发"},
+      {"en": "black tea", "zh": "红茶"}
+    ]
+  },
+  "white": {
+    "phonetic": "/waɪt/",
+    "phrases": [
+      {"en": "white snow", "zh": "白雪"},
+      {"en": "black and white", "zh": "黑白的"},
+      {"en": "white T-shirt", "zh": "白色T恤"}
+    ]
+  },
+  "purple": {
+    "phonetic": "/ˈpɜːrpl/",
+    "phrases": [
+      {"en": "a purple dress", "zh": "一条紫色连衣裙"},
+      {"en": "purple flowers", "zh": "紫色的花"}
+    ]
+  },
+  "brown": {
+    "phonetic": "/braʊn/",
+    "phrases": [
+      {"en": "brown shoes", "zh": "棕色鞋子"},
+      {"en": "brown hair", "zh": "棕色头发"}
+    ]
+  },
+  "see": {
+    "phonetic": "/siː/",
+    "phrases": [
+      {"en": "see you later", "zh": "回头见"},
+      {"en": "I see", "zh": "我明白了"},
+      {"en": "see a doctor", "zh": "看医生"}
+    ]
+  },
+  "name": {
+    "phonetic": "/neɪm/",
+    "phrases": [
+      {"en": "first name", "zh": "名字"},
+      {"en": "last name", "zh": "姓氏"},
+      {"en": "full name", "zh": "全名"}
+    ]
+  },
+  "nice": {
+    "phonetic": "/naɪs/",
+    "phrases": [
+      {"en": "nice to meet you", "zh": "很高兴见到你"},
+      {"en": "have a nice day", "zh": "祝你今天愉快"},
+      {"en": "be nice to", "zh": "对……友好"}
+    ]
+  },
+  "meet": {
+    "phonetic": "/miːt/",
+    "phrases": [
+      {"en": "nice to meet you", "zh": "很高兴认识你"},
+      {"en": "meet friends", "zh": "见朋友"},
+      {"en": "meet at the gate", "zh": "在大门口碰面"}
+    ]
+  },
+  "your": {
+    "phonetic": "/jʊr/",
+    "phrases": [
+      {"en": "your turn", "zh": "轮到你了"},
+      {"en": "your phone number", "zh": "你的电话号码"}
+    ]
+  },
+  "his": {
+    "phonetic": "/hɪz/",
+    "phrases": [
+      {"en": "his friend", "zh": "他的朋友"},
+      {"en": "his schoolbag", "zh": "他的书包"}
+    ]
+  },
+  "her": {
+    "phonetic": "/hɜːr/",
+    "phrases": [
+      {"en": "her mother", "zh": "她的妈妈"},
+      {"en": "her favorite book", "zh": "她最喜欢的书"}
+    ]
+  },
+  "zero": {
+    "phonetic": "/ˈzɪroʊ/",
+    "phrases": [
+      {"en": "below zero", "zh": "零度以下"},
+      {"en": "from zero", "zh": "从零开始"}
+    ]
+  },
+  "telephone": {
+    "phonetic": "/ˈtelɪfoʊn/",
+    "phrases": [
+      {"en": "telephone number", "zh": "电话号码"},
+      {"en": "answer the telephone", "zh": "接电话"}
+    ]
+  },
+  "number": {
+    "phonetic": "/ˈnʌmbər/",
+    "phrases": [
+      {"en": "phone number", "zh": "电话号码"},
+      {"en": "a number of", "zh": "许多"},
+      {"en": "the number of", "zh": "……的数量"}
+    ]
+  },
+  "friend": {
+    "phonetic": "/frend/",
+    "phrases": [
+      {"en": "make friends", "zh": "交朋友"},
+      {"en": "best friend", "zh": "最好的朋友"},
+      {"en": "be friends with", "zh": "和……做朋友"}
+    ]
+  },
+  "sister": {
+    "phonetic": "/ˈsɪstər/",
+    "phrases": [
+      {"en": "elder sister", "zh": "姐姐"},
+      {"en": "little sister", "zh": "妹妹"}
+    ]
+  },
+  "mother": {
+    "phonetic": "/ˈmʌðər/",
+    "phrases": [
+      {"en": "Mother's Day", "zh": "母亲节"},
+      {"en": "mother tongue", "zh": "母语"}
+    ]
+  },
+  "father": {
+    "phonetic": "/ˈfɑːðər/",
+    "phrases": [
+      {"en": "Father's Day", "zh": "父亲节"},
+      {"en": "my father's car", "zh": "我爸爸的车"}
+    ]
+  },
+  "parent": {
+    "phonetic": "/ˈperənt/",
+    "phrases": [
+      {"en": "talk with parents", "zh": "和父母交谈"},
+      {"en": "parents' meeting", "zh": "家长会"}
+    ]
+  },
+  "brother": {
+    "phonetic": "/ˈbrʌðər/",
+    "phrases": [
+      {"en": "older brother", "zh": "哥哥"},
+      {"en": "younger brother", "zh": "弟弟"}
+    ]
+  },
+  "grandparent": {
+    "phonetic": "/ˈɡrænperənt/",
+    "phrases": [
+      {"en": "visit grandparents", "zh": "看望祖父母"},
+      {"en": "live with grandparents", "zh": "和祖父母一起住"}
+    ]
+  },
+  "family": {
+    "phonetic": "/ˈfæməli/",
+    "phrases": [
+      {"en": "family name", "zh": "姓氏"},
+      {"en": "family photo", "zh": "全家福"},
+      {"en": "family tree", "zh": "家谱"}
+    ]
+  },
+  "those": {
+    "phonetic": "/ðoʊz/",
+    "phrases": [
+      {"en": "those days", "zh": "那些日子"},
+      {"en": "those students", "zh": "那些学生"}
+    ]
+  },
+  "these": {
+    "phonetic": "/ðiːz/",
+    "phrases": [
+      {"en": "these days", "zh": "近来；这些天"},
+      {"en": "these books", "zh": "这些书"}
+    ]
+  },
+  "photo": {
+    "phonetic": "/ˈfoʊtoʊ/",
+    "phrases": [
+      {"en": "take a photo", "zh": "拍一张照片"},
+      {"en": "a photo of", "zh": "一张……的照片"},
+      {"en": "family photo", "zh": "全家福"}
+    ]
+  },
+  "pencil": {
+    "phonetic": "/ˈpensl/",
+    "phrases": [
+      {"en": "pencil box", "zh": "铅笔盒"},
+      {"en": "write in pencil", "zh": "用铅笔写"}
+    ]
+  },
+  "eraser": {
+    "phonetic": "/ɪˈreɪsər/",
+    "phrases": [
+      {"en": "an eraser", "zh": "一块橡皮"},
+      {"en": "borrow an eraser", "zh": "借一块橡皮"}
+    ]
+  },
+  "schoolbag": {
+    "phonetic": "/ˈskuːlbæɡ/",
+    "phrases": [
+      {"en": "pack the schoolbag", "zh": "收拾书包"},
+      {"en": "in the schoolbag", "zh": "在书包里"}
+    ]
+  },
+  "dictionary": {
+    "phonetic": "/ˈdɪkʃəneri/",
+    "phrases": [
+      {"en": "English dictionary", "zh": "英语词典"},
+      {"en": "look up in a dictionary", "zh": "查词典"}
+    ]
+  },
+  "mine": {
+    "phonetic": "/maɪn/",
+    "phrases": [
+      {"en": "a friend of mine", "zh": "我的一个朋友"},
+      {"en": "the book is mine", "zh": "这本书是我的"}
+    ]
+  },
+  "yours": {
+    "phonetic": "/jʊrz/",
+    "phrases": [
+      {"en": "is this pen yours", "zh": "这支笔是你的吗"},
+      {"en": "yours truly", "zh": "谨上（信末落款）"}
+    ]
+  },
+  "hers": {
+    "phonetic": "/hɜːrz/",
+    "phrases": [
+      {"en": "a friend of hers", "zh": "她的一个朋友"},
+      {"en": "the bag is hers", "zh": "这个包是她的"}
+    ]
+  },
+  "excuse": {
+    "phonetic": "/ɪkˈskjuːz/",
+    "phrases": [
+      {"en": "excuse me", "zh": "打扰一下；劳驾"},
+      {"en": "make an excuse", "zh": "找借口"}
+    ]
+  },
+  "thank": {
+    "phonetic": "/θæŋk/",
+    "phrases": [
+      {"en": "thank you", "zh": "谢谢你"},
+      {"en": "thank you for", "zh": "为……而感谢你"},
+      {"en": "thank goodness", "zh": "谢天谢地"}
+    ]
+  },
+  "library": {
+    "phonetic": "/ˈlaɪbreri/",
+    "phrases": [
+      {"en": "school library", "zh": "学校图书馆"},
+      {"en": "in the library", "zh": "在图书馆里"},
+      {"en": "library card", "zh": "借书证"}
+    ]
+  },
+  "where": {
+    "phonetic": "/wer/",
+    "phrases": [
+      {"en": "where are you from", "zh": "你来自哪里"},
+      {"en": "where to go", "zh": "去哪里"}
+    ]
+  },
+  "table": {
+    "phonetic": "/ˈteɪbl/",
+    "phrases": [
+      {"en": "at the table", "zh": "在桌旁"},
+      {"en": "table tennis", "zh": "乒乓球"},
+      {"en": "on the table", "zh": "在桌子上"}
+    ]
+  },
+  "bed": {
+    "phonetic": "/bed/",
+    "phrases": [
+      {"en": "go to bed", "zh": "上床睡觉"},
+      {"en": "make the bed", "zh": "整理床铺"},
+      {"en": "in bed", "zh": "卧床；在床上"}
+    ]
+  },
+  "bookcase": {
+    "phonetic": "/ˈbʊkkeɪs/",
+    "phrases": [
+      {"en": "in the bookcase", "zh": "在书柜里"},
+      {"en": "put books in the bookcase", "zh": "把书放进书架"}
+    ]
+  },
+  "sofa": {
+    "phonetic": "/ˈsoʊfə/",
+    "phrases": [
+      {"en": "on the sofa", "zh": "在沙发上"},
+      {"en": "sit on the sofa", "zh": "坐在沙发上"}
+    ]
+  },
+  "chair": {
+    "phonetic": "/tʃer/",
+    "phrases": [
+      {"en": "under the chair", "zh": "在椅子下面"},
+      {"en": "sit on a chair", "zh": "坐在椅子上"}
+    ]
+  },
+  "under": {
+    "phonetic": "/ˈʌndər/",
+    "phrases": [
+      {"en": "under the desk", "zh": "在书桌下面"},
+      {"en": "under the tree", "zh": "在树下"},
+      {"en": "under control", "zh": "处于控制之下"}
+    ]
+  },
+  "desk": {
+    "phonetic": "/desk/",
+    "phrases": [
+      {"en": "on the desk", "zh": "在书桌上"},
+      {"en": "at the desk", "zh": "在书桌旁"}
+    ]
+  },
+  "room": {
+    "phonetic": "/ruːm/",
+    "phrases": [
+      {"en": "living room", "zh": "客厅"},
+      {"en": "clean the room", "zh": "打扫房间"},
+      {"en": "make room for", "zh": "为……腾出空间"}
+    ]
+  },
+  "tidy": {
+    "phonetic": "/ˈtaɪdi/",
+    "phrases": [
+      {"en": "tidy up", "zh": "收拾；整理"},
+      {"en": "a tidy room", "zh": "一间整洁的房间"},
+      {"en": "keep tidy", "zh": "保持整洁"}
+    ]
+  },
+  "have": {
+    "phonetic": "/hæv/",
+    "phrases": [
+      {"en": "have fun", "zh": "玩得开心"},
+      {"en": "have a good time", "zh": "过得愉快"},
+      {"en": "have to", "zh": "不得不；必须"}
+    ]
+  },
+  "tennis": {
+    "phonetic": "/ˈtenɪs/",
+    "phrases": [
+      {"en": "play tennis", "zh": "打网球"},
+      {"en": "table tennis", "zh": "乒乓球"},
+      {"en": "tennis ball", "zh": "网球"}
+    ]
+  },
+  "soccer": {
+    "phonetic": "/ˈsɒkər/",
+    "phrases": [
+      {"en": "play soccer", "zh": "踢足球"},
+      {"en": "soccer game", "zh": "足球比赛"},
+      {"en": "soccer team", "zh": "足球队"}
+    ]
+  },
+  "volleyball": {
+    "phonetic": "/ˈvɒlibɔːl/",
+    "phrases": [
+      {"en": "play volleyball", "zh": "打排球"},
+      {"en": "volleyball match", "zh": "排球赛"}
+    ]
+  },
+  "basketball": {
+    "phonetic": "/ˈbæskɪtbɔːl/",
+    "phrases": [
+      {"en": "play basketball", "zh": "打篮球"},
+      {"en": "basketball game", "zh": "篮球赛"},
+      {"en": "basketball player", "zh": "篮球运动员"}
+    ]
+  },
+  "interesting": {
+    "phonetic": "/ˈɪntrəstɪŋ/",
+    "phrases": [
+      {"en": "an interesting book", "zh": "一本有趣的书"},
+      {"en": "sound interesting", "zh": "听起来很有趣"}
+    ]
+  },
+  "boring": {
+    "phonetic": "/ˈbɔːrɪŋ/",
+    "phrases": [
+      {"en": "a boring movie", "zh": "一部无聊的电影"},
+      {"en": "sound boring", "zh": "听起来很无聊"}
+    ]
+  },
+  "difficult": {
+    "phonetic": "/ˈdɪfɪkəlt/",
+    "phrases": [
+      {"en": "a difficult problem", "zh": "一道难题"},
+      {"en": "be difficult for", "zh": "对……来说很困难"}
+    ]
+  },
+  "relaxing": {
+    "phonetic": "/rɪˈlæksɪŋ/",
+    "phrases": [
+      {"en": "relaxing music", "zh": "令人放松的音乐"},
+      {"en": "a relaxing weekend", "zh": "一个轻松的周末"}
+    ]
+  },
+  "same": {
+    "phonetic": "/seɪm/",
+    "phrases": [
+      {"en": "the same as", "zh": "与……相同"},
+      {"en": "at the same time", "zh": "同时"},
+      {"en": "the same school", "zh": "同一所学校"}
+    ]
+  },
+  "banana": {
+    "phonetic": "/bəˈnænə/",
+    "phrases": [
+      {"en": "banana milk shake", "zh": "香蕉奶昔"},
+      {"en": "eat a banana", "zh": "吃一根香蕉"}
+    ]
+  },
+  "tomato": {
+    "phonetic": "/təˈmeɪtoʊ/",
+    "phrases": [
+      {"en": "tomato soup", "zh": "西红柿汤"},
+      {"en": "fresh tomatoes", "zh": "新鲜西红柿"}
+    ]
+  },
+  "strawberry": {
+    "phonetic": "/ˈstrɔːberi/",
+    "phrases": [
+      {"en": "pick strawberries", "zh": "摘草莓"},
+      {"en": "strawberry cake", "zh": "草莓蛋糕"}
+    ]
+  },
+  "milk": {
+    "phonetic": "/mɪlk/",
+    "phrases": [
+      {"en": "a glass of milk", "zh": "一杯牛奶"},
+      {"en": "drink milk", "zh": "喝牛奶"}
+    ]
+  },
+  "bread": {
+    "phonetic": "/bred/",
+    "phrases": [
+      {"en": "a piece of bread", "zh": "一片面包"},
+      {"en": "bread and milk", "zh": "面包和牛奶"}
+    ]
+  },
+  "breakfast": {
+    "phonetic": "/ˈbrekfəst/",
+    "phrases": [
+      {"en": "have breakfast", "zh": "吃早饭"},
+      {"en": "for breakfast", "zh": "作为早餐"},
+      {"en": "make breakfast", "zh": "做早饭"}
+    ]
+  },
+  "lunch": {
+    "phonetic": "/lʌntʃ/",
+    "phrases": [
+      {"en": "have lunch", "zh": "吃午饭"},
+      {"en": "for lunch", "zh": "作为午餐"},
+      {"en": "lunch box", "zh": "午餐盒"}
+    ]
+  },
+  "dinner": {
+    "phonetic": "/ˈdɪnər/",
+    "phrases": [
+      {"en": "have dinner", "zh": "吃晚饭"},
+      {"en": "after dinner", "zh": "晚饭后"},
+      {"en": "family dinner", "zh": "家庭晚餐"}
+    ]
+  },
+  "vegetable": {
+    "phonetic": "/ˈvedʒtəbl/",
+    "phrases": [
+      {"en": "vegetable salad", "zh": "蔬菜沙拉"},
+      {"en": "eat more vegetables", "zh": "多吃蔬菜"}
+    ]
+  },
+  "healthy": {
+    "phonetic": "/ˈhelθi/",
+    "phrases": [
+      {"en": "healthy food", "zh": "健康食品"},
+      {"en": "keep healthy", "zh": "保持健康"},
+      {"en": "healthy eating habits", "zh": "健康的饮食习惯"}
+    ]
+  },
+  "sock": {
+    "phonetic": "/sɒk/",
+    "phrases": [
+      {"en": "a pair of socks", "zh": "一双短袜"},
+      {"en": "white socks", "zh": "白袜子"}
+    ]
+  },
+  "shorts": {
+    "phonetic": "/ʃɔːrts/",
+    "phrases": [
+      {"en": "a pair of shorts", "zh": "一条短裤"},
+      {"en": "sports shorts", "zh": "运动短裤"}
+    ]
+  },
+  "trousers": {
+    "phonetic": "/ˈtraʊzərz/",
+    "phrases": [
+      {"en": "a pair of trousers", "zh": "一条裤子"},
+      {"en": "black trousers", "zh": "黑裤子"}
+    ]
+  },
+  "shoe": {
+    "phonetic": "/ʃuː/",
+    "phrases": [
+      {"en": "a pair of shoes", "zh": "一双鞋"},
+      {"en": "sports shoes", "zh": "运动鞋"},
+      {"en": "shoe store", "zh": "鞋店"}
+    ]
+  },
+  "skirt": {
+    "phonetic": "/skɜːrt/",
+    "phrases": [
+      {"en": "wear a skirt", "zh": "穿裙子"},
+      {"en": "a red skirt", "zh": "一条红裙子"}
+    ]
+  },
+  "dollar": {
+    "phonetic": "/ˈdɒlər/",
+    "phrases": [
+      {"en": "ten dollars", "zh": "十美元"},
+      {"en": "two dollars for one", "zh": "两美元一个"}
+    ]
+  },
+  "need": {
+    "phonetic": "/niːd/",
+    "phrases": [
+      {"en": "need to do", "zh": "需要做某事"},
+      {"en": "in need", "zh": "在危难中；需要帮助"},
+      {"en": "need help", "zh": "需要帮助"}
+    ]
+  },
+  "buy": {
+    "phonetic": "/baɪ/",
+    "phrases": [
+      {"en": "buy something for", "zh": "为……买某物"},
+      {"en": "buy at a good price", "zh": "以好价钱买到"}
+    ]
+  },
+  "sell": {
+    "phonetic": "/sel/",
+    "phrases": [
+      {"en": "sell out", "zh": "卖完；售罄"},
+      {"en": "sell well", "zh": "畅销"},
+      {"en": "sell at a low price", "zh": "低价出售"}
+    ]
+  },
+  "price": {
+    "phonetic": "/praɪs/",
+    "phrases": [
+      {"en": "at a good price", "zh": "以优惠的价格"},
+      {"en": "high price", "zh": "高价"},
+      {"en": "at any price", "zh": "不惜任何代价"}
+    ]
+  },
+  "when": {
+    "phonetic": "/wen/",
+    "phrases": [
+      {"en": "when is your birthday", "zh": "你的生日是什么时候"},
+      {"en": "since when", "zh": "从什么时候起"}
+    ]
+  },
+  "month": {
+    "phonetic": "/mʌnθ/",
+    "phrases": [
+      {"en": "next month", "zh": "下个月"},
+      {"en": "last month", "zh": "上个月"},
+      {"en": "once a month", "zh": "每月一次"}
+    ]
+  },
+  "january": {
+    "phonetic": "/ˈdʒænjueri/",
+    "phrases": [
+      {"en": "in January", "zh": "在一月"},
+      {"en": "January 1st", "zh": "一月一日"}
+    ]
+  },
+  "february": {
+    "phonetic": "/ˈfebrueri/",
+    "phrases": [
+      {"en": "in February", "zh": "在二月"},
+      {"en": "February 14th", "zh": "二月十四日"}
+    ]
+  },
+  "birthday": {
+    "phonetic": "/ˈbɜːrθdeɪ/",
+    "phrases": [
+      {"en": "happy birthday", "zh": "生日快乐"},
+      {"en": "birthday party", "zh": "生日聚会"},
+      {"en": "birthday cake", "zh": "生日蛋糕"}
+    ]
+  },
+  "party": {
+    "phonetic": "/ˈpɑːrti/",
+    "phrases": [
+      {"en": "have a party", "zh": "举办聚会"},
+      {"en": "birthday party", "zh": "生日派对"},
+      {"en": "go to a party", "zh": "参加聚会"}
+    ]
+  },
+  "first": {
+    "phonetic": "/fɜːrst/",
+    "phrases": [
+      {"en": "at first", "zh": "起初；首先"},
+      {"en": "first of all", "zh": "首先"},
+      {"en": "first name", "zh": "名字"}
+    ]
+  },
+  "second": {
+    "phonetic": "/ˈsekənd/",
+    "phrases": [
+      {"en": "wait a second", "zh": "等一下"},
+      {"en": "second floor", "zh": "二楼"},
+      {"en": "second place", "zh": "第二名"}
+    ]
+  },
+  "third": {
+    "phonetic": "/θɜːrd/",
+    "phrases": [
+      {"en": "the third day", "zh": "第三天"},
+      {"en": "one third", "zh": "三分之一"}
+    ]
+  },
+  "busy": {
+    "phonetic": "/ˈbɪzi/",
+    "phrases": [
+      {"en": "be busy with", "zh": "忙于某事"},
+      {"en": "be busy doing", "zh": "忙于做某事"},
+      {"en": "a busy term", "zh": "忙碌的一学期"}
+    ]
+  },
+  "favorite": {
+    "phonetic": "/ˈfeɪvərɪt/",
+    "phrases": [
+      {"en": "favorite subject", "zh": "最喜欢的科目"},
+      {"en": "favorite food", "zh": "最喜欢的食物"},
+      {"en": "favorite sport", "zh": "最喜欢的运动"}
+    ]
+  },
+  "subject": {
+    "phonetic": "/ˈsʌbdʒɪkt/",
+    "phrases": [
+      {"en": "favorite subject", "zh": "最喜欢的学科"},
+      {"en": "school subjects", "zh": "学校课程"}
+    ]
+  },
+  "science": {
+    "phonetic": "/ˈsaɪəns/",
+    "phrases": [
+      {"en": "science museum", "zh": "科学博物馆"},
+      {"en": "science class", "zh": "科学课"},
+      {"en": "science fiction", "zh": "科幻小说"}
+    ]
+  },
+  "math": {
+    "phonetic": "/mæθ/",
+    "phrases": [
+      {"en": "math teacher", "zh": "数学老师"},
+      {"en": "math problem", "zh": "数学题"},
+      {"en": "have math", "zh": "上数学课"}
+    ]
+  },
+  "geography": {
+    "phonetic": "/dʒiˈɒɡrəfi/",
+    "phrases": [
+      {"en": "geography class", "zh": "地理课"},
+      {"en": "study geography", "zh": "学地理"}
+    ]
+  },
+  "history": {
+    "phonetic": "/ˈhɪstəri/",
+    "phrases": [
+      {"en": "history museum", "zh": "历史博物馆"},
+      {"en": "Chinese history", "zh": "中国历史"},
+      {"en": "in history", "zh": "在历史上"}
+    ]
+  },
+  "why": {
+    "phonetic": "/waɪ/",
+    "phrases": [
+      {"en": "why not", "zh": "为什么不呢"},
+      {"en": "that's why", "zh": "那就是为什么"}
+    ]
+  },
+  "because": {
+    "phonetic": "/bɪˈkɒz/",
+    "phrases": [
+      {"en": "because of", "zh": "因为；由于"},
+      {"en": "just because", "zh": "仅仅因为"}
+    ]
+  },
+  "monday": {
+    "phonetic": "/ˈmʌndeɪ/",
+    "phrases": [
+      {"en": "on Monday", "zh": "在星期一"},
+      {"en": "Monday morning", "zh": "周一早上"}
+    ]
+  },
+  "useful": {
+    "phonetic": "/ˈjuːsfl/",
+    "phrases": [
+      {"en": "be useful for", "zh": "对……有用"},
+      {"en": "a useful tool", "zh": "一个有用的工具"},
+      {"en": "useful information", "zh": "有用的信息"}
+    ]
+  }
+}

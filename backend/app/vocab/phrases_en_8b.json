@@ -1,0 +1,796 @@
+{
+  "matter": {
+    "phonetic": "/ˈmætər/",
+    "phrases": [
+      {"en": "What's the matter?", "zh": "怎么了？"},
+      {"en": "no matter what", "zh": "无论什么"},
+      {"en": "as a matter of fact", "zh": "事实上"}
+    ]
+  },
+  "stomachache": {
+    "phonetic": "/ˈstʌməkeɪk/",
+    "phrases": [
+      {"en": "have a stomachache", "zh": "胃痛；肚子痛"},
+      {"en": "a bad stomachache", "zh": "严重的胃痛"}
+    ]
+  },
+  "fever": {
+    "phonetic": "/ˈfiːvər/",
+    "phrases": [
+      {"en": "have a fever", "zh": "发烧"},
+      {"en": "a high fever", "zh": "高烧"},
+      {"en": "take medicine for a fever", "zh": "吃退烧药"}
+    ]
+  },
+  "lie": {
+    "phonetic": "/laɪ/",
+    "phrases": [
+      {"en": "lie down and rest", "zh": "躺下休息"},
+      {"en": "lie on the bed", "zh": "躺在床上"},
+      {"en": "lie on the beach", "zh": "躺在沙滩上"}
+    ]
+  },
+  "rest": {
+    "phonetic": "/rest/",
+    "phrases": [
+      {"en": "get some rest", "zh": "休息一下"},
+      {"en": "have a good rest", "zh": "好好休息"},
+      {"en": "the rest of the day", "zh": "一天的剩余时间"}
+    ]
+  },
+  "break": {
+    "phonetic": "/breɪk/",
+    "phrases": [
+      {"en": "take a break", "zh": "休息一下"},
+      {"en": "take breaks away from screens", "zh": "远离屏幕休息"},
+      {"en": "a short break", "zh": "短暂的休息"}
+    ]
+  },
+  "hurt": {
+    "phonetic": "/hɜːrt/",
+    "phrases": [
+      {"en": "hurt oneself", "zh": "伤到自己"},
+      {"en": "hurt my leg", "zh": "伤了我的腿"},
+      {"en": "get hurt", "zh": "受伤"}
+    ]
+  },
+  "trouble": {
+    "phonetic": "/ˈtrʌbl/",
+    "phrases": [
+      {"en": "get into trouble", "zh": "陷入麻烦"},
+      {"en": "have trouble doing sth.", "zh": "做某事有困难"},
+      {"en": "in trouble", "zh": "处于困境中"}
+    ]
+  },
+  "decision": {
+    "phonetic": "/dɪˈsɪʒn/",
+    "phrases": [
+      {"en": "make a decision", "zh": "做决定"},
+      {"en": "make your own decision", "zh": "自己做决定"},
+      {"en": "a wise decision", "zh": "明智的决定"}
+    ]
+  },
+  "importance": {
+    "phonetic": "/ɪmˈpɔːrtns/",
+    "phrases": [
+      {"en": "the importance of", "zh": "……的重要性"},
+      {"en": "realize the importance of", "zh": "意识到……的重要性"},
+      {"en": "of great importance", "zh": "非常重要"}
+    ]
+  },
+  "volunteer": {
+    "phonetic": "/ˌvɑːlənˈtɪr/",
+    "phrases": [
+      {"en": "volunteer to help", "zh": "自愿帮忙"},
+      {"en": "work as a volunteer", "zh": "做一名志愿者"},
+      {"en": "volunteer at a hospital", "zh": "在医院做志愿服务"}
+    ]
+  },
+  "notice": {
+    "phonetic": "/ˈnoʊtɪs/",
+    "phrases": [
+      {"en": "put up notices", "zh": "张贴通知"},
+      {"en": "hand out notices", "zh": "分发通知"},
+      {"en": "take notice of", "zh": "注意；留意"}
+    ]
+  },
+  "lonely": {
+    "phonetic": "/ˈloʊnli/",
+    "phrases": [
+      {"en": "feel lonely", "zh": "感到孤独"},
+      {"en": "a lonely old man", "zh": "一位孤独的老人"},
+      {"en": "live alone but not lonely", "zh": "独居但不孤单"}
+    ]
+  },
+  "satisfaction": {
+    "phonetic": "/ˌsætɪsˈfækʃn/",
+    "phrases": [
+      {"en": "a strong feeling of satisfaction", "zh": "强烈的满足感"},
+      {"en": "with satisfaction", "zh": "满意地"},
+      {"en": "a sense of satisfaction", "zh": "满足感"}
+    ]
+  },
+  "journey": {
+    "phonetic": "/ˈdʒɜːrni/",
+    "phrases": [
+      {"en": "a long journey", "zh": "一次长途旅行"},
+      {"en": "go on a journey", "zh": "去旅行"},
+      {"en": "a wonderful journey", "zh": "一段奇妙的旅程"}
+    ]
+  },
+  "raise": {
+    "phonetic": "/reɪz/",
+    "phrases": [
+      {"en": "raise money for", "zh": "为……筹款"},
+      {"en": "raise your hand", "zh": "举手"},
+      {"en": "raise a pet", "zh": "养宠物"}
+    ]
+  },
+  "repair": {
+    "phonetic": "/rɪˈper/",
+    "phrases": [
+      {"en": "repair old bikes", "zh": "修理旧自行车"},
+      {"en": "repair the broken chair", "zh": "修补坏掉的椅子"},
+      {"en": "under repair", "zh": "正在修理中"}
+    ]
+  },
+  "broken": {
+    "phonetic": "/ˈbroʊkən/",
+    "phrases": [
+      {"en": "a broken bike", "zh": "一辆坏掉的自行车"},
+      {"en": "broken glass", "zh": "碎玻璃"},
+      {"en": "a broken window", "zh": "破了的窗户"}
+    ]
+  },
+  "imagine": {
+    "phonetic": "/ɪˈmædʒɪn/",
+    "phrases": [
+      {"en": "imagine doing sth.", "zh": "想象做某事"},
+      {"en": "hard to imagine", "zh": "难以想象"},
+      {"en": "imagine life without water", "zh": "想象没有水的生活"}
+    ]
+  },
+  "difficulty": {
+    "phonetic": "/ˈdɪfɪkəlti/",
+    "phrases": [
+      {"en": "have difficulty doing sth.", "zh": "做某事有困难"},
+      {"en": "face difficulties", "zh": "面对困难"},
+      {"en": "without difficulty", "zh": "毫不费力地"}
+    ]
+  },
+  "rubbish": {
+    "phonetic": "/ˈrʌbɪʃ/",
+    "phrases": [
+      {"en": "take out the rubbish", "zh": "倒垃圾"},
+      {"en": "throw rubbish everywhere", "zh": "到处乱扔垃圾"},
+      {"en": "pick up the rubbish", "zh": "捡起垃圾"}
+    ]
+  },
+  "fold": {
+    "phonetic": "/foʊld/",
+    "phrases": [
+      {"en": "fold the clothes", "zh": "叠衣服"},
+      {"en": "fold the paper in half", "zh": "把纸对折"},
+      {"en": "fold the quilt", "zh": "叠被子"}
+    ]
+  },
+  "sweep": {
+    "phonetic": "/swiːp/",
+    "phrases": [
+      {"en": "sweep the floor", "zh": "扫地"},
+      {"en": "sweep away the leaves", "zh": "扫走树叶"}
+    ]
+  },
+  "mess": {
+    "phonetic": "/mes/",
+    "phrases": [
+      {"en": "in a mess", "zh": "一团糟；杂乱无章"},
+      {"en": "make a mess", "zh": "弄得一团糟"},
+      {"en": "clean up the mess", "zh": "收拾残局"}
+    ]
+  },
+  "throw": {
+    "phonetic": "/θroʊ/",
+    "phrases": [
+      {"en": "throw away", "zh": "扔掉；抛弃"},
+      {"en": "throw down the bag", "zh": "扔下书包"},
+      {"en": "throw a ball", "zh": "扔球"}
+    ]
+  },
+  "borrow": {
+    "phonetic": "/ˈbɑːroʊ/",
+    "phrases": [
+      {"en": "borrow sth. from sb.", "zh": "向某人借某物"},
+      {"en": "borrow a book", "zh": "借一本书"},
+      {"en": "borrow some money", "zh": "借点钱"}
+    ]
+  },
+  "lend": {
+    "phonetic": "/lend/",
+    "phrases": [
+      {"en": "lend sth. to sb.", "zh": "把某物借给某人"},
+      {"en": "lend a hand", "zh": "帮一把；伸出援手"},
+      {"en": "lend me your pen", "zh": "把你的笔借给我"}
+    ]
+  },
+  "stress": {
+    "phonetic": "/stres/",
+    "phrases": [
+      {"en": "under too much stress", "zh": "承受太大压力"},
+      {"en": "reduce stress", "zh": "减轻压力"},
+      {"en": "a waste of time and stress", "zh": "浪费时间又增加压力"}
+    ]
+  },
+  "provide": {
+    "phonetic": "/prəˈvaɪd/",
+    "phrases": [
+      {"en": "provide sth. for sb.", "zh": "为某人提供某物"},
+      {"en": "provide sb. with sth.", "zh": "向某人提供某物"},
+      {"en": "provide a clean environment", "zh": "提供干净的环境"}
+    ]
+  },
+  "develop": {
+    "phonetic": "/dɪˈveləp/",
+    "phrases": [
+      {"en": "develop independence", "zh": "培养独立性"},
+      {"en": "develop a good habit", "zh": "养成好习惯"},
+      {"en": "develop quickly", "zh": "快速发展"}
+    ]
+  },
+  "allow": {
+    "phonetic": "/əˈlaʊ/",
+    "phrases": [
+      {"en": "allow sb. to do sth.", "zh": "允许某人做某事"},
+      {"en": "be allowed to", "zh": "被允许……"},
+      {"en": "allow hanging out with friends", "zh": "允许和朋友出去玩"}
+    ]
+  },
+  "relation": {
+    "phonetic": "/rɪˈleɪʃn/",
+    "phrases": [
+      {"en": "relations between parents and kids", "zh": "父母和孩子之间的关系"},
+      {"en": "improve relations with", "zh": "改善与……的关系"},
+      {"en": "close relations", "zh": "密切的关系"}
+    ]
+  },
+  "communicate": {
+    "phonetic": "/kəˈmjuːnɪkeɪt/",
+    "phrases": [
+      {"en": "communicate with parents", "zh": "与父母沟通"},
+      {"en": "communicate better", "zh": "更好地交流"},
+      {"en": "communicate in English", "zh": "用英语交流"}
+    ]
+  },
+  "argue": {
+    "phonetic": "/ˈɑːrɡjuː/",
+    "phrases": [
+      {"en": "argue with sb.", "zh": "与某人争吵"},
+      {"en": "argue about small things", "zh": "为小事争论"}
+    ]
+  },
+  "instead": {
+    "phonetic": "/ɪnˈsted/",
+    "phrases": [
+      {"en": "instead of", "zh": "代替；而不是"},
+      {"en": "stay at home instead", "zh": "反而待在家里"},
+      {"en": "walk instead of driving", "zh": "步行代替开车"}
+    ]
+  },
+  "nervous": {
+    "phonetic": "/ˈnɜːrvəs/",
+    "phrases": [
+      {"en": "feel nervous", "zh": "感到紧张"},
+      {"en": "be nervous about exams", "zh": "对考试感到焦虑"},
+      {"en": "make me nervous", "zh": "让我紧张"}
+    ]
+  },
+  "offer": {
+    "phonetic": "/ˈɔːfər/",
+    "phrases": [
+      {"en": "offer to help", "zh": "主动提出帮忙"},
+      {"en": "offer sb. sth.", "zh": "给某人提供某物"},
+      {"en": "offer some advice", "zh": "提出一些建议"}
+    ]
+  },
+  "explain": {
+    "phonetic": "/ɪkˈspleɪn/",
+    "phrases": [
+      {"en": "explain sth. to sb.", "zh": "向某人解释某事"},
+      {"en": "explain the reason", "zh": "解释原因"},
+      {"en": "explain clearly", "zh": "解释清楚"}
+    ]
+  },
+  "compare": {
+    "phonetic": "/kəmˈper/",
+    "phrases": [
+      {"en": "compare A with B", "zh": "把A和B作比较"},
+      {"en": "compare with others", "zh": "和别人比较"},
+      {"en": "compare prices", "zh": "比较价格"}
+    ]
+  },
+  "continue": {
+    "phonetic": "/kənˈtɪnjuː/",
+    "phrases": [
+      {"en": "continue doing sth.", "zh": "继续做某事"},
+      {"en": "continue to work", "zh": "继续工作"},
+      {"en": "continue until midnight", "zh": "一直持续到午夜"}
+    ]
+  },
+  "rainstorm": {
+    "phonetic": "/ˈreɪnstɔːrm/",
+    "phrases": [
+      {"en": "a heavy rainstorm", "zh": "一场大暴风雨"},
+      {"en": "at the time of the rainstorm", "zh": "在暴风雨来临时"},
+      {"en": "after the rainstorm", "zh": "暴风雨过后"}
+    ]
+  },
+  "alarm": {
+    "phonetic": "/əˈlɑːrm/",
+    "phrases": [
+      {"en": "an alarm clock", "zh": "闹钟"},
+      {"en": "the alarm went off", "zh": "闹钟响了"},
+      {"en": "set the alarm", "zh": "定闹钟"}
+    ]
+  },
+  "begin": {
+    "phonetic": "/bɪˈɡɪn/",
+    "phrases": [
+      {"en": "begin to rain", "zh": "开始下雨"},
+      {"en": "begin with", "zh": "以……开始"},
+      {"en": "at the beginning", "zh": "在开始时"}
+    ]
+  },
+  "heavily": {
+    "phonetic": "/ˈhevɪli/",
+    "phrases": [
+      {"en": "rain heavily", "zh": "下大雨"},
+      {"en": "snow heavily", "zh": "下大雪"},
+      {"en": "beat heavily against the window", "zh": "猛烈拍打着窗户"}
+    ]
+  },
+  "suddenly": {
+    "phonetic": "/ˈsʌdənli/",
+    "phrases": [
+      {"en": "all of a sudden / suddenly", "zh": "突然间"},
+      {"en": "stop suddenly", "zh": "突然停下来"},
+      {"en": "suddenly remember", "zh": "突然想起"}
+    ]
+  },
+  "against": {
+    "phonetic": "/əˈɡenst/",
+    "phrases": [
+      {"en": "beat against the window", "zh": "拍打窗户"},
+      {"en": "lean against the wall", "zh": "靠在墙上"},
+      {"en": "play against another team", "zh": "和另一队比赛"}
+    ]
+  },
+  "asleep": {
+    "phonetic": "/əˈsliːp/",
+    "phrases": [
+      {"en": "fall asleep", "zh": "入睡；睡着"},
+      {"en": "be fast asleep", "zh": "熟睡"}
+    ]
+  },
+  "rise": {
+    "phonetic": "/raɪz/",
+    "phrases": [
+      {"en": "the sun rises", "zh": "太阳升起"},
+      {"en": "rise in the east", "zh": "从东方升起"},
+      {"en": "prices rise", "zh": "价格上涨"}
+    ]
+  },
+  "realize": {
+    "phonetic": "/ˈriːəlaɪz/",
+    "phrases": [
+      {"en": "realize one's dream", "zh": "实现梦想"},
+      {"en": "realize my mistake", "zh": "意识到我的错误"},
+      {"en": "suddenly realize", "zh": "突然意识到"}
+    ]
+  },
+  "silence": {
+    "phonetic": "/ˈsaɪləns/",
+    "phrases": [
+      {"en": "in silence", "zh": "沉默地；无声地"},
+      {"en": "keep silence", "zh": "保持沉默"},
+      {"en": "break the silence", "zh": "打破沉默"}
+    ]
+  },
+  "shoot": {
+    "phonetic": "/ʃuːt/",
+    "phrases": [
+      {"en": "shoot the suns", "zh": "射太阳"},
+      {"en": "shoot at a target", "zh": "朝目标射击"},
+      {"en": "shoot a basketball", "zh": "投篮"}
+    ]
+  },
+  "weak": {
+    "phonetic": "/wiːk/",
+    "phrases": [
+      {"en": "feel weak", "zh": "感到虚弱"},
+      {"en": "help the weak", "zh": "帮助弱者"},
+      {"en": "be weak in math", "zh": "数学薄弱"}
+    ]
+  },
+  "remind": {
+    "phonetic": "/rɪˈmaɪnd/",
+    "phrases": [
+      {"en": "remind sb. of sth.", "zh": "使某人想起某事"},
+      {"en": "remind sb. to do sth.", "zh": "提醒某人做某事"},
+      {"en": "remind me of home", "zh": "让我想起家"}
+    ]
+  },
+  "silly": {
+    "phonetic": "/ˈsɪli/",
+    "phrases": [
+      {"en": "a silly idea", "zh": "愚蠢的想法"},
+      {"en": "make a silly mistake", "zh": "犯傻瓜错误"},
+      {"en": "sound a little silly", "zh": "听起来有点傻"}
+    ]
+  },
+  "magic": {
+    "phonetic": "/ˈmædʒɪk/",
+    "phrases": [
+      {"en": "a magic stick", "zh": "金箍棒；魔杖"},
+      {"en": "magic tricks", "zh": "魔术表演"},
+      {"en": "magic power", "zh": "魔力"}
+    ]
+  },
+  "hide": {
+    "phonetic": "/haɪd/",
+    "phrases": [
+      {"en": "hide his tail", "zh": "藏起他的尾巴"},
+      {"en": "hide behind the tree", "zh": "躲在树后"},
+      {"en": "play hide-and-seek", "zh": "玩捉迷藏"}
+    ]
+  },
+  "excite": {
+    "phonetic": "/ɪkˈsaɪt/",
+    "phrases": [
+      {"en": "excite the children", "zh": "让孩子们兴奋"},
+      {"en": "excite my interest", "zh": "激发我的兴趣"}
+    ]
+  },
+  "fit": {
+    "phonetic": "/fɪt/",
+    "phrases": [
+      {"en": "fit well", "zh": "非常合身"},
+      {"en": "keep fit", "zh": "保持健康"},
+      {"en": "fit the shoe", "zh": "合脚"}
+    ]
+  },
+  "marry": {
+    "phonetic": "/ˈmæri/",
+    "phrases": [
+      {"en": "get married", "zh": "结婚"},
+      {"en": "marry sb.", "zh": "嫁给/娶某人"},
+      {"en": "be married to", "zh": "与……结婚"}
+    ]
+  },
+  "brave": {
+    "phonetic": "/breɪv/",
+    "phrases": [
+      {"en": "be brave enough to", "zh": "足够勇敢去……"},
+      {"en": "a brave boy", "zh": "一个勇敢的男孩"},
+      {"en": "stay brave", "zh": "保持勇敢"}
+    ]
+  },
+  "square": {
+    "phonetic": "/skwer/",
+    "phrases": [
+      {"en": "square kilometers", "zh": "平方公里"},
+      {"en": "square meters", "zh": "平方米"},
+      {"en": "Tian'anmen Square", "zh": "天安门广场"}
+    ]
+  },
+  "meter": {
+    "phonetic": "/ˈmiːtər/",
+    "phrases": [
+      {"en": "meters high", "zh": "……米高"},
+      {"en": "100 meters long", "zh": "100米长"},
+      {"en": "8,848 meters", "zh": "8848米"}
+    ]
+  },
+  "deep": {
+    "phonetic": "/diːp/",
+    "phrases": [
+      {"en": "a deep lake", "zh": "一个深湖"},
+      {"en": "take a deep breath", "zh": "深吸一口气"},
+      {"en": "1,025 meters deep", "zh": "1025米深"}
+    ]
+  },
+  "desert": {
+    "phonetic": "/ˈdezərt/",
+    "phrases": [
+      {"en": "the Sahara Desert", "zh": "撒哈拉沙漠"},
+      {"en": "a dry desert", "zh": "干旱的沙漠"},
+      {"en": "cross the desert", "zh": "穿越沙漠"}
+    ]
+  },
+  "population": {
+    "phonetic": "/ˌpɑːpjəˈleɪʃn/",
+    "phrases": [
+      {"en": "a large population", "zh": "庞大的人口"},
+      {"en": "the population of China", "zh": "中国的人口"},
+      {"en": "population growth", "zh": "人口增长"}
+    ]
+  },
+  "ancient": {
+    "phonetic": "/ˈeɪnʃənt/",
+    "phrases": [
+      {"en": "ancient China", "zh": "古代中国"},
+      {"en": "ancient emperors", "zh": "古代帝王"},
+      {"en": "an ancient story", "zh": "一个古老的故事"}
+    ]
+  },
+  "protect": {
+    "phonetic": "/prəˈtekt/",
+    "phrases": [
+      {"en": "protect the environment", "zh": "保护环境"},
+      {"en": "protect wild animals", "zh": "保护野生动物"},
+      {"en": "protect oneself from", "zh": "保护自己免受……"}
+    ]
+  },
+  "achieve": {
+    "phonetic": "/əˈtʃiːv/",
+    "phrases": [
+      {"en": "achieve one's dream", "zh": "实现梦想"},
+      {"en": "achieve great success", "zh": "取得巨大成功"},
+      {"en": "achieve a goal", "zh": "达成目标"}
+    ]
+  },
+  "condition": {
+    "phonetic": "/kənˈdɪʃn/",
+    "phrases": [
+      {"en": "freezing weather conditions", "zh": "严寒的天气条件"},
+      {"en": "living conditions", "zh": "生活条件"},
+      {"en": "in good condition", "zh": "状况良好"}
+    ]
+  },
+  "nature": {
+    "phonetic": "/ˈneɪtʃər/",
+    "phrases": [
+      {"en": "forces of nature", "zh": "自然的力量"},
+      {"en": "close to nature", "zh": "亲近大自然"},
+      {"en": "protect nature", "zh": "保护自然"}
+    ]
+  },
+  "treasure": {
+    "phonetic": "/ˈtreʒər/",
+    "phrases": [
+      {"en": "Treasure Island", "zh": "《金银岛》"},
+      {"en": "find hidden treasure", "zh": "寻找隐藏的宝藏"},
+      {"en": "national treasure", "zh": "国宝"}
+    ]
+  },
+  "island": {
+    "phonetic": "/ˈaɪlənd/",
+    "phrases": [
+      {"en": "live on an island", "zh": "住在岛上"},
+      {"en": "a small island", "zh": "一个小岛"},
+      {"en": "arrive on this island", "zh": "到达这座岛"}
+    ]
+  },
+  "classic": {
+    "phonetic": "/ˈklæsɪk/",
+    "phrases": [
+      {"en": "a famous classic", "zh": "一部著名名著"},
+      {"en": "read English classics", "zh": "阅读英文经典名著"},
+      {"en": "Chinese classics", "zh": "中国名著"}
+    ]
+  },
+  "page": {
+    "phonetic": "/peɪdʒ/",
+    "phrases": [
+      {"en": "turn to page 25", "zh": "翻到第25页"},
+      {"en": "on the first page", "zh": "在第一页上"},
+      {"en": "read ten pages a day", "zh": "每天读十页"}
+    ]
+  },
+  "hurry": {
+    "phonetic": "/ˈhɜːri/",
+    "phrases": [
+      {"en": "hurry up", "zh": "赶快；快点"},
+      {"en": "in a hurry", "zh": "匆忙地"},
+      {"en": "hurry to school", "zh": "急忙赶去学校"}
+    ]
+  },
+  "due": {
+    "phonetic": "/duː/",
+    "phrases": [
+      {"en": "be due in two weeks", "zh": "两周后到期"},
+      {"en": "due to the rain", "zh": "由于下雨"},
+      {"en": "the book report is due", "zh": "读书报告到期了"}
+    ]
+  },
+  "forever": {
+    "phonetic": "/fərˈevər/",
+    "phrases": [
+      {"en": "friends forever", "zh": "永远的朋友"},
+      {"en": "last forever", "zh": "永远持续"},
+      {"en": "remember it forever", "zh": "永远记住它"}
+    ]
+  },
+  "modern": {
+    "phonetic": "/ˈmɑːdərn/",
+    "phrases": [
+      {"en": "modern life", "zh": "现代生活"},
+      {"en": "modern technology", "zh": "现代科技"},
+      {"en": "a modern city", "zh": "一座现代化城市"}
+    ]
+  },
+  "success": {
+    "phonetic": "/səkˈses/",
+    "phrases": [
+      {"en": "great success", "zh": "巨大的成功"},
+      {"en": "the key to success", "zh": "成功的关键"},
+      {"en": "a huge success", "zh": "极大的成功"}
+    ]
+  },
+  "introduce": {
+    "phonetic": "/ˌɪntrəˈduːs/",
+    "phrases": [
+      {"en": "introduce oneself", "zh": "自我介绍"},
+      {"en": "introduce A to B", "zh": "把A介绍给B"},
+      {"en": "introduce a good book", "zh": "介绍一本好书"}
+    ]
+  },
+  "amusement": {
+    "phonetic": "/əˈmjuːzmənt/",
+    "phrases": [
+      {"en": "an amusement park", "zh": "游乐场"},
+      {"en": "go to the amusement park", "zh": "去游乐场"}
+    ]
+  },
+  "somewhere": {
+    "phonetic": "/ˈsʌmwer/",
+    "phrases": [
+      {"en": "somewhere interesting", "zh": "有趣的地方"},
+      {"en": "go somewhere warm", "zh": "去暖和的地方"},
+      {"en": "somewhere peaceful", "zh": "宁静的某处"}
+    ]
+  },
+  "camera": {
+    "phonetic": "/ˈkæmərə/",
+    "phrases": [
+      {"en": "a digital camera", "zh": "数码相机"},
+      {"en": "take photos with a camera", "zh": "用相机拍照"},
+      {"en": "in front of the camera", "zh": "在镜头前"}
+    ]
+  },
+  "invention": {
+    "phonetic": "/ɪnˈvenʃn/",
+    "phrases": [
+      {"en": "a great invention", "zh": "一项伟大的发明"},
+      {"en": "the four great inventions", "zh": "四大发明"},
+      {"en": "an important invention", "zh": "一项重要的发明"}
+    ]
+  },
+  "unbelievable": {
+    "phonetic": "/ˌʌnbɪˈliːvəbl/",
+    "phrases": [
+      {"en": "an unbelievable story", "zh": "令人难以置信的故事"},
+      {"en": "unbelievable progress", "zh": "惊人的进步"},
+      {"en": "in such an unbelievable way", "zh": "以如此难以置信的方式"}
+    ]
+  },
+  "progress": {
+    "phonetic": "/ˈprɑːɡres/",
+    "phrases": [
+      {"en": "make rapid progress", "zh": "取得迅速进步"},
+      {"en": "make great progress in English", "zh": "在英语上取得很大进步"},
+      {"en": "in progress", "zh": "正在进行中"}
+    ]
+  },
+  "rapid": {
+    "phonetic": "/ˈræpɪd/",
+    "phrases": [
+      {"en": "in such a rapid way", "zh": "以如此迅速的方式"},
+      {"en": "rapid development", "zh": "快速发展"},
+      {"en": "rapid progress", "zh": "迅速的进步"}
+    ]
+  },
+  "encourage": {
+    "phonetic": "/ɪnˈkɜːrɪdʒ/",
+    "phrases": [
+      {"en": "encourage sb. to do sth.", "zh": "鼓励某人做某事"},
+      {"en": "encourage each other", "zh": "互相鼓励"},
+      {"en": "encourage students to read", "zh": "鼓励学生阅读"}
+    ]
+  },
+  "collect": {
+    "phonetic": "/kəˈlekt/",
+    "phrases": [
+      {"en": "collect stamps", "zh": "集邮"},
+      {"en": "collect tea sets", "zh": "收藏茶具"},
+      {"en": "collect information", "zh": "收集信息"}
+    ]
+  },
+  "thousand": {
+    "phonetic": "/ˈθaʊznd/",
+    "phrases": [
+      {"en": "thousands of", "zh": "数以千计的；成千上万的"},
+      {"en": "two thousand years ago", "zh": "两千年前"},
+      {"en": "thousands of tourists", "zh": "成千上万的游客"}
+    ]
+  },
+  "yard": {
+    "phonetic": "/jɑːrd/",
+    "phrases": [
+      {"en": "a yard sale", "zh": "庭院旧货出售"},
+      {"en": "in the front yard", "zh": "在前院里"},
+      {"en": "play in the yard", "zh": "在院子里玩"}
+    ]
+  },
+  "memory": {
+    "phonetic": "/ˈmeməri/",
+    "phrases": [
+      {"en": "sweet memories", "zh": "甜蜜的回忆"},
+      {"en": "childhood memories", "zh": "童年记忆"},
+      {"en": "bring back good memories", "zh": "唤起美好回忆"}
+    ]
+  },
+  "check": {
+    "phonetic": "/tʃek/",
+    "phrases": [
+      {"en": "check out", "zh": "察看；观察；结账离开"},
+      {"en": "check your homework", "zh": "检查你的作业"},
+      {"en": "check the answers", "zh": "核对答案"}
+    ]
+  },
+  "clear": {
+    "phonetic": "/klɪr/",
+    "phrases": [
+      {"en": "clear out old things", "zh": "清理旧物"},
+      {"en": "clear up", "zh": "整理；放晴"},
+      {"en": "a clear answer", "zh": "清楚的回答"}
+    ]
+  },
+  "own": {
+    "phonetic": "/oʊn/",
+    "phrases": [
+      {"en": "on one's own", "zh": "独自；独立地"},
+      {"en": "of one's own", "zh": "属于某人自己的"},
+      {"en": "own a bike", "zh": "拥有一辆自行车"}
+    ]
+  },
+  "hometown": {
+    "phonetic": "/ˈhoʊmtaʊn/",
+    "phrases": [
+      {"en": "return to my hometown", "zh": "回到我的家乡"},
+      {"en": "leave one's hometown", "zh": "离开家乡"},
+      {"en": "changes in my hometown", "zh": "家乡的变化"}
+    ]
+  },
+  "century": {
+    "phonetic": "/ˈsentʃəri/",
+    "phrases": [
+      {"en": "the 21st century", "zh": "21世纪"},
+      {"en": "over a century", "zh": "一个多世纪"},
+      {"en": "in the last century", "zh": "在上个世纪"}
+    ]
+  },
+  "consider": {
+    "phonetic": "/kənˈsɪdər/",
+    "phrases": [
+      {"en": "consider doing sth.", "zh": "考虑做某事"},
+      {"en": "consider it carefully", "zh": "仔细考虑它"},
+      {"en": "be considered as", "zh": "被认为是……"}
+    ]
+  },
+  "among": {
+    "phonetic": "/əˈmʌŋ/",
+    "phrases": [
+      {"en": "among the trees", "zh": "在树林之中"},
+      {"en": "popular among students", "zh": "在学生中很受欢迎"},
+      {"en": "among all the books", "zh": "在所有的书中"}
+    ]
+  },
+  "especially": {
+    "phonetic": "/ɪˈspeʃəli/",
+    "phrases": [
+      {"en": "especially on weekends", "zh": "尤其是在周末"},
+      {"en": "especially for children", "zh": "特别是给孩子们的"},
+      {"en": "like fruit, especially apples", "zh": "喜欢水果，尤其是苹果"}
+    ]
+  }
+}

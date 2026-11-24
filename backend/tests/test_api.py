@@ -140,6 +140,10 @@ def test_startup_tts_warmup_and_playback_receipts(tmp_path):
             health = client.get("/api/health").json()
             assert health["details"]["tts_warmed"]
             assert health["details"]["tts_warmup_ms"] is not None
+            assert health["details"]["tts_provider"] == "mock"
+            assert health["details"]["tts_sample_rate"] == 24000
+            assert health["details"]["tts_speed"] == 1.0
+            assert health["details"]["tts_voice_mode"] == "mock"
             with client.websocket_connect("/ws") as ws:
                 seq = ws.receive_json()["turn_seq"]
                 ws.send_json({"type": "voice.playback_state", "playing": True, "turn_seq": seq})

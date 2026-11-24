@@ -28,6 +28,8 @@ class Session:
                 "auto_capture": self.settings.auto_capture,
                 "auto_grade": self.settings.auto_grade,
                 "voice_mode": self.settings.voice_mode,
+                "capture_target": "homework",
+                "voice_target": "chat",
             },
             "turn_seq": 0,
             "active_capture_id": None,
@@ -35,6 +37,8 @@ class Session:
             "recording": {"enabled": self.settings.recording_enabled, "active": False, "status": "idle"},
             "captures": {},
             "questions": {},
+            "notes": {},
+            "active_note_id": None,
             "threads": {"all": []},
             "events": [],
             "study_started_at": time.time(),
@@ -130,6 +134,21 @@ class Session:
                         return
         elif typ == "voice.interrupted":
             d["turn_seq"] = event["new_turn_seq"]
+        elif typ == "note.captured":
+            nid = event["note_id"]
+            d["active_note_id"] = nid
+            d["notes"][nid] = {k: v for k, v in event.items() if k != "type"}
+        elif typ == "note.reused":
+            d["active_note_id"] = event["note_id"]
+        elif typ in ("note.ocr_done", "note.evaluated", "note.failed"):
+            nid = event.get("note_id")
+            if nid in d["notes"]:
+                d["notes"][nid].update({k: v for k, v in event.items() if k != "type"})
+        elif typ == "vocab.state":
+            d["vocab"] = {k: v for k, v in event.items() if k != "type"}
+        elif typ == "vocab.speak":
+            if isinstance(event.get("turn_seq"), int):
+                d["turn_seq"] = event["turn_seq"]
 
     async def timeline(self, kind, text):
         await self.emit(

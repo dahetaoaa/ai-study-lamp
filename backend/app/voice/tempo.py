@@ -14,6 +14,7 @@ def library():
         "sonicCreateStream": ([ctypes.c_int, ctypes.c_int], ctypes.c_void_p),
         "sonicDestroyStream": ([ctypes.c_void_p], None),
         "sonicSetSpeed": ([ctypes.c_void_p, ctypes.c_float], None),
+        "sonicSetQuality": ([ctypes.c_void_p, ctypes.c_int], None),
         "sonicSamplesAvailable": ([ctypes.c_void_p], ctypes.c_int),
         "sonicFlushStream": ([ctypes.c_void_p], ctypes.c_int),
         "sonicWriteShortToStream": ([ctypes.c_void_p, ctypes.POINTER(ctypes.c_short), ctypes.c_int], ctypes.c_int),
@@ -31,6 +32,8 @@ class Tempo:
         self.handle = self.lib.sonicCreateStream(sample_rate, 1)
         if not self.handle:
             raise MemoryError("无法创建语速处理器")
+        # 高质量基音搜索；48kHz 女声变速时不使用默认低成本近似。
+        self.lib.sonicSetQuality(self.handle, 1)
         self.lib.sonicSetSpeed(self.handle, float(speed))
 
     def feed(self, pcm):

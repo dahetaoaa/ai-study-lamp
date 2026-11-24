@@ -9,6 +9,8 @@ import { createSidebar } from './sidebar.js';
 import { createPanel } from './panel.js';
 import { createCaptureControls } from './capture-controls.js';
 import { createHomeAndGraph } from './home.js';
+import { createNotesView } from './notes.js';
+import { createVocabView } from './vocab.js';
 
 const params = new URLSearchParams(location.search);
 S.mock = params.get('mock') === '1';
@@ -46,6 +48,7 @@ const app = {
     if (uid) {
       S.ui.view = S.d.questions[uid].capture_id;
       S.d.active_capture_id = S.ui.view;
+      if (!o.fromList) sidebar.expandForQuestion(uid);
     }
     renderAll();
     transport.send({ type: 'question.select', question_uid: uid || null });
@@ -90,6 +93,8 @@ const app = {
     if (S.voice.micOn) stopMic();
     else await startMic();
   },
+  startMic: () => startMic(),
+  unlockAudio: () => audio.unlock(),
   async pttDown() {
     if (!(await startMic())) return;
     S.voice.holding = true;
@@ -105,15 +110,47 @@ const app = {
   isWorkbenchActive() {
     return !$('#app').hidden;
   },
+  renderNotes() {
+    notesView.setActive(true);
+  },
+  renderVocab() {
+    vocabView.setActive(true);
+  },
   onRouteChange(route, wbTab) {
+    const wantTarget = route === 'notes' ? 'notes' : 'homework';
+    const wantVoice = route === 'vocab' ? 'vocab' : 'chat';
+    const modePatch = {};
+    if (S.d.mode && S.d.mode.capture_target !== wantTarget) {
+      S.d.mode = { ...S.d.mode, capture_target: wantTarget };
+      modePatch.capture_target = wantTarget;
+    }
+    if (S.d.mode && S.d.mode.voice_target !== wantVoice) {
+      S.d.mode = { ...S.d.mode, voice_target: wantVoice };
+      modePatch.voice_target = wantVoice;
+    }
+    if (Object.keys(modePatch).length && S.conn === 'open') {
+      transport.send({ type: 'session.set_mode', ...modePatch });
+    }
     if (route === 'workbench') {
+      notesView.setActive(false);
+      vocabView.setActive(false);
       if (wbTab && ['hw', 'mistakes', 'report'].includes(wbTab)) {
         S.ui.nav = wbTab;
       }
       applyWidths();
       renderAll();
       setTimeout(() => stage.reframe(true), 20);
+    } else if (route === 'notes') {
+      vocabView.setActive(false);
+      stage.render();
+      notesView.setActive(true);
+    } else if (route === 'vocab') {
+      notesView.setActive(false);
+      stage.render();
+      vocabView.setActive(true);
     } else {
+      notesView.setActive(false);
+      vocabView.setActive(false);
       stage.render();
     }
   },
@@ -125,6 +162,7 @@ const audio = new AudioEngine({
     S.voice.playing = playing;
     transport.send({ type: 'voice.playback_state', playing, turn_seq: seq });
     panel.composer();
+    vocabView.onVoiceUpdate();
   },
   onMicFrame(int16) {
     const mode = S.d.mode?.voice_mode;
@@ -167,6 +205,8 @@ const stage = createStage(app);
 const sidebar = createSidebar(app);
 const panel = createPanel(app);
 const captureControls = createCaptureControls(app);
+const notesView = createNotesView(app);
+const vocabView = createVocabView(app);
 const home = createHomeAndGraph(app);
 
 const renderAll = batcher(() => { sidebar.render(); stage.render(); panel.render(); captureControls.render(); });
@@ -188,7 +228,14 @@ function setConn(state) {
   }
   stage.status();
   captureControls.render();
-  if (state === 'open') captureControls.refresh();
+  if (state === 'open') {
+    captureControls.refresh();
+    if (home.state.route === 'notes') {
+      transport.send({ type: 'session.set_mode', capture_target: 'notes', voice_target: 'chat' });
+    } else if (home.state.route === 'vocab') {
+      transport.send({ type: 'session.set_mode', capture_target: 'homework', voice_target: 'vocab' });
+    }
+  }
   panel.head();
   panel.composer();
 }
@@ -215,18 +262,47 @@ function handleEvent(ev) {
       }
       audio.setActive(ev.turn_seq);
       const sel = S.d.selected_question_uid;
-      if (sel && sel !== prevSel && S.d.questions[sel]) S.ui.view = S.d.questions[sel].capture_id;
+      if (sel && sel !== prevSel && S.d.questions[sel]) {
+        S.ui.view = S.d.questions[sel].capture_id;
+        sidebar.expandForQuestion(sel);
+      }
       else if (first) S.ui.view = S.d.active_capture_id && S.d.captures[S.d.active_capture_id] ? S.d.active_capture_id : null;
       if (S.ui.view && !S.d.captures[S.ui.view]) S.ui.view = null;
       if (S.d.recording?.active) S.ui.view = null;
       renderAll();
       home.onSessionUpdated(t);
+      notesView.render();
+      vocabView.render();
       return;
     }
     case 'camera.state':
       S.cam = { ...S.cam, ...ev, at: Date.now() };
       stage.status();
       captureControls.render();
+      notesView.onCameraState();
+      return;
+    case 'note.captured':
+    case 'note.reused':
+    case 'note.ocr_done':
+    case 'note.evaluated':
+    case 'note.failed':
+      applyServerEvent(S.d, ev);
+      notesView.onEvent(ev);
+      home.onSessionUpdated(t);
+      return;
+    case 'vocab.state':
+      applyServerEvent(S.d, ev);
+      vocabView.onEvent(ev);
+      home.onSessionUpdated(t);
+      return;
+    case 'vocab.heard':
+      vocabView.onEvent(ev);
+      return;
+    case 'vocab.speak':
+      applyServerEvent(S.d, ev);
+      S.voice.pendingTTS = true;
+      if (typeof ev.turn_seq === 'number') audio.setActive(ev.turn_seq);
+      vocabView.onVoiceUpdate();
       return;
     case 'recording.state':
       captureControls.event(ev);
@@ -297,12 +373,14 @@ function handleEvent(ev) {
       else S.voice.captionAt = Date.now();
       stage.caption();
       panel.composer();
+      vocabView.onVoiceUpdate();
       return;
     case 'asr.partial':
       S.voice.partial = ev.text || '';
       S.voice.captionAt = Date.now();
       stage.caption();
       panel.composer();
+      vocabView.onVoiceUpdate();
       return;
     case 'asr.final':
     case 'chat.user_message': {
@@ -329,12 +407,13 @@ function handleEvent(ev) {
       panel.chatUpdate(ev.msg_id);
       return;
     case 'tts.start':
-      if (typeof ev.turn_seq === 'number' && ev.turn_seq === S.d.turn_seq) audio.setActive(ev.turn_seq);
+      if (typeof ev.turn_seq === 'number' && ev.turn_seq === S.d.turn_seq) audio.setActive(ev.turn_seq, ev.sample_rate);
       return;
     case 'tts.end':
       if (ev.turn_seq === S.d.turn_seq) S.voice.pendingTTS = false;
       audio.ttsEnd(ev.turn_seq);
       panel.composer();
+      vocabView.onVoiceUpdate();
       return;
     case 'voice.duck':
       S.voice.duck = !!ev.on;
@@ -348,6 +427,7 @@ function handleEvent(ev) {
       S.voice.pendingTTS = false;
       S.voice.duck = false;
       panel.composer();
+      vocabView.onVoiceUpdate();
       return;
     case 'error': {
       let msg = ev.message || '出错了';

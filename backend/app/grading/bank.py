@@ -24,6 +24,116 @@ def _char_bigrams(s: str) -> set[str]:
     return {s[i : i + 2] for i in range(len(s) - 1)}
 
 
+_SECTION_PREFIX_RE = re.compile(
+    r"^\s*(?:"
+    r"第[一二三四五六七八九十]+[部节大]分?\s*[（(][^）)]*[）)]?\s*|"
+    r"[一二三四五六七八九十]+[.、．\s]+|"
+    r"[\(（][一二三四五六七八九十]+[\)）]\s*|"
+    r"(?:I{1,3}|IV|VI{0,3}|IX|X)[.、．\s]+|"
+    r"(?:Part|Section)\s+[A-Z0-9]+[.、．:\s]*|"
+    r"第[一二三四五六七八九十]+节\s*"
+    r")+",
+    re.IGNORECASE,
+)
+_SECTION_TAIL_RE = re.compile(
+    r"(?:[\(（]\s*(?:共|每小题|小题|满分|\d+\s*分).*$|"
+    r"(?:从每小题|听下面|根据|阅读下面|阅读以下|完成下列|写出一个|选出).*$)"
+)
+_SECTION_CANONICAL_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"听力|听音|听句子|听对话|听短文"), "听力理解"),
+    (re.compile(r"完形填空"), "完形填空"),
+    (re.compile(r"任务型阅读|阅读还原|七选五|五选五|还原短文|[五七]个选项.*空白"), "任务型阅读"),
+    (re.compile(r"阅读理解|阅读单选|阅读短文|阅读判断|阅读以下.*短文"), "阅读理解"),
+    (re.compile(r"单项选择|选择填空|语言知识应用"), "单项选择"),
+    (re.compile(r"情景交际|补全对话"), "情景交际"),
+    (re.compile(r"看图写[句话]|看图造句"), "看图写句"),
+    (re.compile(r"短文填空|综合填空|语篇填空|语法填空|盲填"), "短文填空"),
+    (re.compile(r"翻译句子|完成句子|句子翻译|汉译英|英译汉"), "翻译句子"),
+    (re.compile(r"书面表达|短文写作|作文|写作"), "书面表达"),
+    (re.compile(r"多[项选]选择题?|多选题"), "多选题"),
+    (re.compile(r"(?<!非)(?:单[项选]选择题?|单选题|选择题)"), "选择题"),
+    (re.compile(r"判断题"), "判断题"),
+    (re.compile(r"填空题"), "填空题"),
+    (re.compile(r"计算题"), "计算题"),
+    (re.compile(r"证明题"), "证明题"),
+    (re.compile(r"应用题"), "应用题"),
+    (re.compile(r"解答题|综合题"), "解答题"),
+    (re.compile(r"简答题"), "简答题"),
+)
+
+
+def normalize_section_title(raw_text: str | None) -> str:
+    """将试卷大题标题清洗并归一化为简洁的题大类名称（无法识别时返回空字符串）。"""
+    text = unicodedata.normalize("NFKC", str(raw_text or "")).strip()
+    if not text:
+        return ""
+    # 卷面总分部（第一部分/第二部分）与纯分值/作答指令行不作为具体题大类
+    if re.match(r"^\s*第[一二三四五六七八九十]+部分\b", text):
+        return ""
+    if re.match(r"^\s*[\(（]?\s*(?:共\s*\d+|每小题|小题\s*\d+|满分|从每小题|选出)", text):
+        return ""
+    cleaned = _SECTION_PREFIX_RE.sub("", text).strip()
+    cleaned = _SECTION_TAIL_RE.sub("", cleaned).strip(" .、．:：;；-—()（）")
+    for pattern, canonical in _SECTION_CANONICAL_RULES:
+        if pattern.search(cleaned) or pattern.search(text):
+            return canonical
+    if 2 <= len(cleaned) <= 10 and not re.search(r"[，。！？,.!?]", cleaned):
+        return cleaned
+    return ""
+
+
+def infer_question_section(question: dict[str, Any], *, subject: str | None = None) -> str:
+    """结合显式 section、学科、题型、短文编号与考点标签推断题大类。"""
+    explicit = normalize_section_title(question.get("section"))
+    if explicit:
+        return explicit
+
+    qtype = str(question.get("type") or question.get("qtype") or "").lower().strip()
+    subj = str(subject or question.get("subject") or "").lower().strip()
+    pid = str(question.get("passage_id") or "")
+    tag = str(question.get("tag") or "")
+
+    if qtype == "listening":
+        return "听力理解"
+    if qtype == "writing":
+        return "书面表达"
+
+    is_en = subj == "en" or pid.startswith(("P_cloze", "P_read", "P_fill")) or any(
+        k in tag for k in ("完形填空", "阅读理解", "阅读还原", "任务型阅读", "情景交际", "看图写", "短文填空", "综合填空", "课文原句翻译")
+    )
+    if is_en:
+        if pid.startswith("P_cloze") or "完形填空" in tag:
+            return "完形填空"
+        if pid == "P_readE" or "任务型阅读" in tag or "阅读还原" in tag:
+            return "任务型阅读"
+        if pid.startswith("P_read") or "阅读理解" in tag:
+            return "阅读理解"
+        if "情景交际" in tag:
+            return "情景交际"
+        if "看图写" in tag:
+            return "看图写句"
+        if pid.startswith("P_fill") or "短文填空" in tag or "综合填空" in tag:
+            return "短文填空"
+        if "翻译" in tag:
+            return "翻译句子"
+        if qtype == "choice":
+            return "单项选择"
+        if qtype == "fill":
+            return "填空题"
+        if qtype == "text":
+            return "简答题"
+
+    if qtype == "choice":
+        return "选择题"
+    if qtype == "fill":
+        return "填空题"
+    if qtype in ("math", "solution"):
+        return "解答题"
+    if qtype == "text":
+        return "简答题"
+    return "其他题型"
+
+
 @dataclass(frozen=True)
 class BankEntry:
     paper_id: str
@@ -41,6 +151,7 @@ class BankEntry:
     norm_stem: str
     norm_full: str
     bigrams: frozenset[str]
+    section: str = ""
 
 
 class QuestionBank:
@@ -94,6 +205,7 @@ class QuestionBank:
                             norm_stem=n_stem,
                             norm_full=n_full,
                             bigrams=frozenset(_char_bigrams(n_full)),
+                            section=infer_question_section(q, subject=subject),
                         )
                     )
         return cls(entries)
@@ -160,6 +272,8 @@ def enrich_question_from_bank(question: dict[str, Any], entry: BankEntry) -> dic
     }
     if entry.tag:
         enriched["tag"] = entry.tag
+    if entry.section and not enriched.get("section"):
+        enriched["section"] = entry.section
     if entry.analysis:
         enriched["bank_analysis"] = entry.analysis
     # 跨页缺原文（如阅读理解上一页原文）或跨页缺选项（如第 63 题）时用题库补全上下文

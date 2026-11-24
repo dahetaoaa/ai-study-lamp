@@ -110,6 +110,7 @@ async def test_meaningful_partial_interrupts_and_keeps_context():
 
 async def test_chat_cancellation_and_audio_header():
     c, s = setup_voice()
+    c.settings.tts_full_text = False
 
     async def stream(*args, **kwargs):
         yield "我们先看题目的条件，"
@@ -255,3 +256,98 @@ async def test_tts_warmup_failure_marks_health(raises):
     c.tts.stream = stream
     await c.tts.warmup()
     assert c.tts.failed and not c.tts.available and not c.tts.warmed
+
+
+def test_sentence_splitter_keeps_clauses_together_after_first():
+    from app.voice.normalizer import SentenceSplitter
+
+    splitter = SentenceSplitter()
+    assert splitter.feed("我们先看条件，") == ["我们先看条件，"]
+    # 后续遇到逗号不提前切碎，保持完整句送入 TTS。
+    assert splitter.feed("等号右边是负3x，移到左边变成正3x，") == []
+    assert splitter.feed("和原来的2x合在一起就是5x。") == [
+        "等号右边是负3x，移到左边变成正3x，和原来的2x合在一起就是5x。"
+    ]
+    # 超过 60 字仍无句末标点时按逗号兜底切分。
+    long_no_period = "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围，再结合对称轴和开口方向分析端点大小，"
+    parts = splitter.feed(long_no_period)
+    assert len(parts) >= 1 and parts[0].endswith("，")
+
+
+async def test_voxcpm2_native_48k_voice_design_and_close():
+    import numpy as np
+
+    from app.voice.tts import TTS
+
+    class FakeTensor:
+        def __init__(self, arr):
+            self._arr = arr
+
+        def squeeze(self, _):
+            return self
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return self._arr
+
+    closed = {"flag": False}
+    seen_text = []
+
+    class FakeInnerModel:
+        sample_rate = 48000
+
+        def generate_with_prompt_cache_streaming(self, **kwargs):
+            seen_text.append(kwargs["target_text"])
+
+            def gen():
+                try:
+                    yield FakeTensor(np.zeros(4800, dtype=np.float32)), None, None
+                    yield FakeTensor(np.zeros(4800, dtype=np.float32)), None, None
+                finally:
+                    closed["flag"] = True
+
+            return gen()
+
+    settings = Settings(_env_file=None, tts_provider="voxcpm2", tts_speed=1.0, tts_ref_audio=None)
+    tts = TTS(settings, SimpleNamespace())
+    tts.model = SimpleNamespace(tts_model=FakeInnerModel())
+    assert tts.sample_rate == 48000
+    assert settings.tts_ref_audio is None
+    assert "温柔清晰的年轻女老师" in settings.tts_voice_design
+
+    chunks = [pcm async for pcm in tts.stream("测试一句话。")]
+    total_bytes = sum(len(b) for b in chunks)
+    # 原生 48kHz 直出无降采样：9600 samples * 2 bytes = 19200 bytes
+    assert total_bytes == 19200
+    assert seen_text == [settings.tts_voice_design + "测试一句话。"]
+    assert closed["flag"]
+
+
+async def test_full_text_mode_sends_whole_reply_once_without_punctuation_splits():
+    c, s = setup_voice()
+    assert c.settings.tts_full_text is True
+    assert c.settings.tts_speed == 1.0
+    seen = []
+
+    async def stream(*args, **kwargs):
+        for piece in ["这道题思路对了，", "移项时注意变号。", "把负3x移到左边变成正3x！", "这样就能算出x等于3。"]:
+            yield piece
+            await asyncio.sleep(0)
+
+    async def fake_tts_stream(text):
+        seen.append(text)
+        yield b"\0\0" * 240
+
+    c.clients.stream = stream
+    c.tts.stream = fake_tts_stream
+    await c.chat("怎么算", speak=True)
+    await asyncio.wait_for(c.task, 2)
+    assert seen == ["这道题思路对了，移项时注意变号。把负3x移到左边变成正3x！这样就能算出x等于3。"]
+    start_ev = next(e for e in s.recorded if isinstance(e, dict) and e["type"] == "tts.start")
+    assert start_ev["speed"] == 1.0
+    assert start_ev["sample_rate"] == 24000
+    await c.close()
+
+

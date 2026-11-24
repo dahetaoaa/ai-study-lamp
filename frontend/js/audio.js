@@ -1,4 +1,4 @@
-// 语音：下行 24kHz PCM16 无缝排队播放（只播 activeSeq 的帧）、ducking、打断清空；上行 AudioWorklet 16kHz 采集。
+// 语音：下行 PCM16（默认 24kHz，按 tts.start 的 sample_rate 动态支持 48kHz）无缝排队播放、ducking、打断清空；上行 AudioWorklet 16kHz 采集。
 // 二进制帧：<BBH 头（frame_type, flags, turn_seq）+ PCM16LE。flags=1 且负载为空 = 句末终止帧。
 
 export const FRAME_MIC = 0x01;
@@ -21,6 +21,7 @@ export class AudioEngine {
     this.sources = new Set();
     this.nextTime = 0;
     this.activeSeq = 0;
+    this.sampleRate = 24000;
     this.playing = false;
     this.playingSeq = -1;
     this.ended = new Set(); // 已收到 tts.end 的轮次
@@ -34,7 +35,8 @@ export class AudioEngine {
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    this.ctx = new AC({ latencyHint: 'interactive' });
+    // 固定 48kHz 播放时钟：VoxCPM2 的小包不再各自做 48k→44.1k 重采样。
+    this.ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 });
     this.out = this.ctx.createGain();
     this.out.gain.value = 1;
     this.out.connect(this.ctx.destination);
@@ -51,7 +53,10 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
-  setActive(seq) {
+  setActive(seq, sampleRate) {
+    if (typeof sampleRate === 'number' && sampleRate >= 8000 && sampleRate <= 96000) {
+      this.sampleRate = sampleRate;
+    }
     if (seq === this.activeSeq) return;
     // 新轮次开始：旧轮次残留音频不再播放。
     this.clearQueue();
@@ -76,14 +81,16 @@ export class AudioEngine {
       return;
     }
     const pcm = new Int16Array(buf, 4, n);
-    const audio = ctx.createBuffer(1, n, 24000);
+    const audio = ctx.createBuffer(1, n, this.sampleRate);
     const ch = audio.getChannelData(0);
     for (let i = 0; i < n; i++) ch[i] = pcm[i] / 32768;
     const src = ctx.createBufferSource();
     src.buffer = audio;
     src.connect(this.out);
     const now = ctx.currentTime;
-    if (this.nextTime < now + 0.02) this.nextTime = now + 0.04; // 首包/欠载时留一点抖动缓冲
+    // 只在首包或确实欠载时重建 120ms 缓冲。剩余不足 20ms 仍能无缝续接，
+    // 不能为了补安全边距主动插入静音（旧逻辑会造成断续、听起来变慢）。
+    if (!this.nextTime || this.nextTime < now) this.nextTime = now + 0.12;
     src.start(this.nextTime);
     this.nextTime += audio.duration;
     this.sources.add(src);

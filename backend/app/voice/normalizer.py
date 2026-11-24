@@ -27,15 +27,36 @@ class SentenceSplitter:
         self.buffer += delta
         result = []
         while self.buffer:
-            minimum = 6 if self.first else 15
-            cut = next(
-                (
-                    i + 1
-                    for i, char in enumerate(self.buffer)
-                    if i + 1 >= minimum and char in "，。！？；：,.!?;:\n"
-                ),
-                None,
-            )
+            if self.first:
+                # 首句在短子句处尽快出声，压低首包语音延迟。
+                cut = next(
+                    (
+                        i + 1
+                        for i, char in enumerate(self.buffer)
+                        if i + 1 >= 6 and char in "，。！？；：,.!?;:\n"
+                    ),
+                    None,
+                )
+            else:
+                # 后续优先按句末强标点整句送入 TTS，避免按逗号切碎导致断气与语气跳变。
+                cut = next(
+                    (
+                        i + 1
+                        for i, char in enumerate(self.buffer)
+                        if i + 1 >= 12 and char in "。！？；.!?\n"
+                    ),
+                    None,
+                )
+                # 仅当无句末标点且长度偏长时，才退回逗号/冒号切分。
+                if cut is None and len(self.buffer) >= 60:
+                    cut = next(
+                        (
+                            i + 1
+                            for i, char in enumerate(self.buffer)
+                            if i + 1 >= 30 and char in "，,：:"
+                        ),
+                        None,
+                    )
             if cut is None:
                 # 无标点异常长输出也不能无限积压。
                 if len(self.buffer) < 180:

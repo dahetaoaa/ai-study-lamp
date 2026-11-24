@@ -3,9 +3,11 @@
 // GJS already exposes window as a read-only alias of the global object.
 globalThis.matchMedia = () => ({ matches: false });
 
-const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus } = await import('../frontend/js/store.js');
+const { S, emptyData, applyServerEvent, applyQuestionError, captureStats, viewStatus, questionCategory, latestEvaluatedNote } = await import('../frontend/js/store.js');
 const { createPanel } = await import('../frontend/js/panel.js');
-await import('../frontend/js/sidebar.js');
+const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar.js');
+const { createNotesView } = await import('../frontend/js/notes.js');
+const { createVocabView } = await import('../frontend/js/vocab.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
@@ -57,6 +59,7 @@ function element(key) {
     classList: {toggle() {}, contains() { return false; }},
     setAttribute() {}, getAttribute() { return ''; }, addEventListener() {},
     querySelector() { return element(key + '/child'); },
+    querySelectorAll() { return []; },
   });
   return elements.get(key);
 }
@@ -77,4 +80,71 @@ q1.status = 'wrong';
 q1.step_diagnosis = {orig_expr: 'x', orig_roots: '1,2', next_expr: 'y', next_roots: {}, lost_roots: 3, summary: '保留诊断说明'};
 panel.render();
 assert(element('#pBody').innerHTML.includes('保留诊断说明'), 'Malformed model root lists must not crash panel');
-print('Frontend modules loaded; 18 state and rendering regression checks passed.');
+
+// 侧边栏按题大类分组与收起/展开回归测试
+S.d = emptyData();
+S.ui.collapsed.clear();
+S.ui.nav = 'hw';
+applyServerEvent(S.d, { type: 'capture.taken', capture_id: 'cap_m1', ts: '20:00:01' });
+applyServerEvent(S.d, {
+  type: 'page.matched', capture_id: 'cap_m1', subject: 'math', page_no: 1, paper_id: 'm1',
+  questions: [
+    { question_uid: 'm_q1', capture_id: 'cap_m1', no: '1', qtype: 'choice', section: '选择题', stem: '方程定义', status: 'right' },
+    { question_uid: 'm_q2', capture_id: 'cap_m1', no: '2', qtype: 'fill', section: '填空题', stem: '顶点坐标', status: 'wrong', tag: '二次函数' },
+    { question_uid: 'm_q3', capture_id: 'cap_m1', no: '3', qtype: 'math', stem: '求抛物线解析式', status: 'idle' },
+  ],
+});
+assert(questionCategory(S.d.questions.m_q3, S.d.captures.cap_m1) === '解答题', 'Fallback math category resolves to 解答题');
+const { groups } = hwCategoryGroups();
+assert(groups.length === 3 && groups.map((g) => g.title).join(',') === '选择题,填空题,解答题', 'Questions grouped in canonical category order');
+const sidebar = createSidebar({ select() {}, setView() {}, narrow: () => false });
+sidebar.render();
+const sideHtml = element('#sideBody').innerHTML;
+assert(sideHtml.includes('选择题') && sideHtml.includes('填空题') && sideHtml.includes('解答题'), 'Sidebar renders all category headers');
+assert(sideHtml.includes('全部收起') && sideHtml.includes('aria-expanded="true"'), 'Groups start expanded with collapse-all toggle');
+S.ui.collapsed.add(groups[0].key);
+sidebar.render();
+assert(element('#sideBody').innerHTML.includes('class="cat-grp collapsed'), 'Collapsed state persists across sidebar render');
+assert(sidebar.expandForQuestion('m_q1') === true && !S.ui.collapsed.has(groups[0].key), 'expandForQuestion re-opens collapsed category');
+S.ui.nav = 'mistakes';
+sidebar.render();
+assert(element('#sideBody').innerHTML.includes('错题分类') && element('#sideBody').innerHTML.includes('二次函数'), 'Mistakes tab uses collapsible category groups');
+
+// 笔记检查状态与渲染回归测试
+S.d = emptyData();
+applyServerEvent(S.d, { type: 'note.captured', note_id: 'note_1', image_url: '/api/notes/note_1.jpg', ts: '21:10:00', source: 'auto', status: 'ocr', ocr_text: '' });
+applyServerEvent(S.d, { type: 'note.ocr_done', note_id: 'note_1', ocr_text: '21.2.3 因式分解法', ocr_source: 'ocr_vllm:PaddleOCR-VL-1.6', status: 'evaluating' });
+applyServerEvent(S.d, {
+  type: 'note.evaluated', note_id: 'note_1', status: 'done', score: 86, max_score: 100, grade: '良好',
+  detected_topic: '数学 · 一元二次方程', completeness_summary: '结构清晰，建议补充丢根易错提醒。',
+  template_name: '标准五要素课堂笔记模板',
+  template_checks: [{ key: 'title_meta', name: '标题与知识定位', max_score: 15, score: 14, status: 'complete', finding: '标题明确', suggestion: '保持' }],
+  missing_items: ['丢根提醒'], suggestions: ['红笔补全x=0的检查提醒'],
+});
+assert(latestEvaluatedNote()?.score === 86, 'Latest evaluated note score tracked');
+const notesView = createNotesView({ liveSrc: 'api/camera/stream', send() {}, toast() {} });
+notesView.setActive(true);
+const notesHtml = element('#vfBody').innerHTML;
+assert(notesHtml.includes('21.2.3 因式分解法') && notesHtml.includes('86') && notesHtml.includes('标准五要素课堂笔记模板'), 'Notes view renders OCR text, score and preset template');
+notesView.setActive(false);
+
+// 单词背诵闯关状态与渲染回归测试
+S.d = emptyData();
+applyServerEvent(S.d, {
+  type: 'vocab.state',
+  active: true, mode: 'quiz', source: 'en_9_u5', source_label: '九年级全一册 · Unit 5',
+  status: 'retry', total: 12, index: 1, attempts: 1, hearts: 5, max_hearts: 5, xp: 15, streak: 0,
+  hint_letter: 'G', last_transcript: 'grass', last_feedback: '不对哦，提示：首字母是 G，再念一次',
+  current: {
+    word: 'glass', pos: 'n.', meaning: '玻璃', phonetic: '/ɡlɑːs/',
+    phrases: [{ en: 'made of glass', zh: '由玻璃制成', masked_en: 'made of ____' }],
+  },
+  mistakes: [], mistakes_count: 0,
+});
+const vocabView = createVocabView({ send() {}, toast() {}, micSupport: () => 'ok' });
+await vocabView.setActive(true);
+const vocabHtml = element('#vfBody').innerHTML;
+assert(vocabHtml.includes('玻璃') && vocabHtml.includes('made of ____') && vocabHtml.includes('再试一次'), 'Vocab quiz retry masks phrase and shows hint');
+assert(!vocabHtml.includes('made of glass'), 'Vocab quiz hidden state must not spoil unmasked phrase');
+vocabView.setActive(false);
+print('Frontend modules loaded; 31 state and rendering regression checks passed.');

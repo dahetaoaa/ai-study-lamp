@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+import re
 import time
 from collections import OrderedDict
 from time import perf_counter
@@ -11,7 +12,7 @@ import cv2
 import httpx
 import numpy as np
 
-from app.grading.bank import QuestionBank, enrich_question_from_bank
+from app.grading.bank import QuestionBank, enrich_question_from_bank, infer_question_section
 from app.grading.hwr_client import HWRClient, merge_freeform_choice_result
 from app.grading.judge import (
     JUDGE_RESPONSE_FORMAT,
@@ -20,6 +21,12 @@ from app.grading.judge import (
     judge_messages,
     local_bank_verdict,
     reconcile_verdict,
+)
+from app.notes import (
+    NOTE_EVAL_RESPONSE_FORMAT,
+    blank_note_evaluation,
+    note_eval_messages,
+    parse_note_evaluation,
 )
 from app.telemetry import elapsed, log, timing
 from app.vision.annotations import annotation_geometry
@@ -55,6 +62,8 @@ class Engine:
         self.page_ocr = PageOCRClient(clients)
         self.captures = OrderedDict()
         self.tasks: dict[str, asyncio.Task] = {}
+        self.note_captures = OrderedDict()
+        self.note_tasks: dict[str, asyncio.Task] = {}
         self.detector = AutoDetector(
             None if getattr(settings, "freeform_only", False) else library,
             DetectionConfig.from_settings(settings),
@@ -72,7 +81,11 @@ class Engine:
         self.monitor_task = asyncio.create_task(self.monitor())
 
     async def close(self):
-        tasks = list(self.tasks.values()) + ([self.monitor_task] if self.monitor_task else [])
+        tasks = (
+            list(self.tasks.values())
+            + list(self.note_tasks.values())
+            + ([self.monitor_task] if self.monitor_task else [])
+        )
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -86,6 +99,18 @@ class Engine:
                 self.tasks.pop(capture_id, None)
             if not done.cancelled() and done.exception():
                 log.error("批改任务异常：%s", type(done.exception()).__name__)
+
+        task.add_done_callback(finish)
+
+    def spawn_note(self, note_id, coroutine):
+        task = asyncio.create_task(coroutine)
+        self.note_tasks[note_id] = task
+
+        def finish(done):
+            if self.note_tasks.get(note_id) is done:
+                self.note_tasks.pop(note_id, None)
+            if not done.cancelled() and done.exception():
+                log.error("笔记检查任务异常：%s", type(done.exception()).__name__)
 
         task.add_done_callback(finish)
 
@@ -110,8 +135,11 @@ class Engine:
                 elif not frame_ts or start - frame_ts > 1:
                     state = {"stability": "idle", "reason": "camera_stalled", "progress": 0}
                 elif seq != last_seq:
+                    is_notes = self.session.data["mode"].get("capture_target") == "notes"
                     async with self.detector_lock:
-                        state, capture, match = await asyncio.to_thread(self.detector.step, frame, frame_ts)
+                        state, capture, match = await asyncio.to_thread(
+                            self.detector.step, frame, frame_ts, skip_template=is_notes
+                        )
                     if self.recorder:
                         self.recorder.note("detector", camera_sequence=seq, frame_t=frame_ts, **state)
                 else:
@@ -123,8 +151,11 @@ class Engine:
                     last_reason = state.get("reason")
                     log.info("自动抓拍状态：%s", state)
                 if capture is not None:
-                    await self.capture(capture, self.session.data["mode"]["auto_grade"],
-                                       source="auto", match=match, match_checked=True)
+                    if self.session.data["mode"].get("capture_target") == "notes":
+                        await self.capture_note(capture, source="auto")
+                    else:
+                        await self.capture(capture, self.session.data["mode"]["auto_grade"],
+                                           source="auto", match=match, match_checked=True)
                 if self.recorder:
                     recording = self.recorder.status()
                     signature = (recording.get("id"), recording["status"], recording.get("duration_ms", 0) // 1000)
@@ -329,6 +360,7 @@ class Engine:
                         "capture_id": capture_id,
                         "no": str(q["number"]),
                         "qtype": q["type"],
+                        "section": infer_question_section(q, subject=paper.get("subject")),
                         "short_stem": q["stem"][:80],
                         "stem": q["stem"],
                         "options": q.get("options"),
@@ -710,3 +742,157 @@ class Engine:
             }
         )
         return verdict_status
+
+    async def capture_note(self, image=None, *, source="manual"):
+        """抓拍课堂笔记页面，去重后异步执行 OCR 正文提取与预设模板评估打分。"""
+        async with self.capture_lock:
+            started = perf_counter()
+            if image is None:
+                image = await asyncio.to_thread(self.camera.latest)
+            if image is None or image.size == 0:
+                raise ValueError("没有可抓拍图像")
+            pre_rectified = await asyncio.to_thread(rectify_paper, image)
+            fingerprint = await asyncio.to_thread(freeform_fingerprint_from_warped, pre_rectified[0])
+            async with self.detector_lock:
+                self.stability.lock(image)
+            if fingerprint:
+                for old_id, old in reversed(self.note_captures.items()):
+                    if not await asyncio.to_thread(same_answers, fingerprint, old.get("fingerprint", [])):
+                        continue
+                    self.note_captures.move_to_end(old_id)
+                    self.detection_state = {**self.detection_state, "stability": "locked", "reason": "duplicate"}
+                    await self.session.emit({"type": "note.reused", "note_id": old_id, "source": source})
+                    cur_status = self.session.data["notes"].get(old_id, {}).get("status")
+                    if cur_status == "failed" and old_id not in self.note_tasks:
+                        self.spawn_note(old_id, self._process_note(old_id))
+                    h, w = old["image"].shape[:2]
+                    return {
+                        "note_id": old_id,
+                        "image_url": f"/api/notes/{old_id}.jpg",
+                        "width": w,
+                        "height": h,
+                        "reused": True,
+                    }
+
+            ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 94])
+            if not ok:
+                raise ValueError("图像编码失败")
+            note_id = "note_" + uuid4().hex[:14]
+            height, width = image.shape[:2]
+            url = f"/api/notes/{note_id}.jpg"
+            self.note_captures[note_id] = {
+                "image": image,
+                "jpeg": encoded.tobytes(),
+                "fingerprint": fingerprint,
+                "pre_rectified": pre_rectified,
+                "started": started,
+                "timings_ms": {"capture": elapsed(started)},
+            }
+            while len(self.note_captures) > 20:
+                old_id, _ = self.note_captures.popitem(last=False)
+                task = self.note_tasks.get(old_id)
+                if task:
+                    task.cancel()
+                self.session.data["notes"].pop(old_id, None)
+            timing("note_capture", self.note_captures[note_id]["timings_ms"]["capture"], note_id=note_id)
+            await self.session.emit(
+                {
+                    "type": "note.captured",
+                    "note_id": note_id,
+                    "image_url": url,
+                    "image_width": width,
+                    "image_height": height,
+                    "ts": time.strftime("%H:%M:%S"),
+                    "source": source,
+                    "status": "ocr",
+                    "ocr_text": "",
+                }
+            )
+            await self.session.timeline("detect", "已抓拍笔记页面，正在提取正文…")
+            self.spawn_note(note_id, self._process_note(note_id))
+            return {"note_id": note_id, "image_url": url, "width": width, "height": height}
+
+    async def _process_note(self, note_id: str):
+        cap = self.note_captures.get(note_id)
+        if cap is None:
+            return
+        try:
+            ocr_started = perf_counter()
+            ocr_text, ocr_source = await self.page_ocr.extract_plain_text(
+                cap["image"], pre_rectified=cap.get("pre_rectified")
+            )
+            cap["timings_ms"]["ocr"] = elapsed(ocr_started)
+            await self.session.emit(
+                {
+                    "type": "note.ocr_done",
+                    "note_id": note_id,
+                    "ocr_text": ocr_text,
+                    "ocr_source": ocr_source,
+                    "status": "evaluating",
+                }
+            )
+
+            eval_started = perf_counter()
+            if len(re.sub(r"\s+", "", ocr_text)) < 4:
+                result = blank_note_evaluation(ocr_text)
+            else:
+                messages = note_eval_messages(ocr_text)
+                raw_out = ""
+                try:
+                    async for chunk in self.clients.stream(
+                        messages,
+                        max_tokens=1200,
+                        response_format=NOTE_EVAL_RESPONSE_FORMAT,
+                        temperature=0.2,
+                        note_id=note_id,
+                    ):
+                        raw_out += chunk
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code in (400, 422):
+                        raw_out = ""
+                        async for chunk in self.clients.stream(
+                            messages, max_tokens=1200, temperature=0.2, note_id=note_id
+                        ):
+                            raw_out += chunk
+                    else:
+                        raise
+                result = parse_note_evaluation(raw_out)
+            cap["timings_ms"]["eval"] = elapsed(eval_started)
+            cap["timings_ms"]["total"] = elapsed(cap["started"])
+            await self.session.emit(
+                {
+                    "type": "note.evaluated",
+                    "note_id": note_id,
+                    "status": "done",
+                    "timings_ms": dict(cap["timings_ms"]),
+                    **result,
+                }
+            )
+            await self.session.timeline(
+                "ok",
+                f"笔记检查完成 · {result['detected_topic']} · {result['score']}分（{result['grade']}）",
+            )
+        except asyncio.CancelledError:
+            raise
+        except (TimeoutError, httpx.TimeoutException):
+            log.warning("笔记检查超时 %s", note_id)
+            await self.session.emit(
+                {
+                    "type": "note.failed",
+                    "note_id": note_id,
+                    "status": "failed",
+                    "error_message": "笔记评估响应超时，请点击重新抓拍",
+                }
+            )
+            await self.session.error("NOTE_EVAL_TIMEOUT", "笔记检查超时，请重试")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("笔记检查失败 %s：%s", note_id, type(exc).__name__)
+            await self.session.emit(
+                {
+                    "type": "note.failed",
+                    "note_id": note_id,
+                    "status": "failed",
+                    "error_message": "笔记识别或评估暂不可用，请重试",
+                }
+            )
+            await self.session.error("NOTE_EVAL_FAILED", "笔记识别或评估暂不可用，请重试")
