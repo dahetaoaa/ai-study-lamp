@@ -40,113 +40,95 @@
           <svg viewBox="0 0 20 20"><path d="M3.5 9.2 10 3.8l6.5 5.4v6.6a.9.9 0 0 1-.9.9h-3.8v-4.5H8.2v4.5H4.4a.9.9 0 0 1-.9-.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
         </span>
         <span class="ov-txt">
-          <strong>双科总览</strong>
-          <small>数学 · 英语知识图谱</small>
+          <strong>双科知识图谱</strong>
+          <small>数学 · 英语网状总览</small>
         </span>
       </button>
-    </div>
 
-    <div class="rail-sec-label">学习功能</div>
-
-    <div class="rail-cards" role="navigation" aria-label="学习功能二级入口">
-      <!-- 01 作业批改（进入完整识别与AI批改二级页面） -->
-      <button class="fn-card" type="button" data-route-go="workbench" data-wb-tab="hw">
+      <!-- 核心主功能：作业批改 -->
+      <button class="fn-card fn-primary-item" type="button" data-route-go="workbench" data-wb-tab="hw">
         <div class="fn-top">
           <span class="fn-ico" aria-hidden="true">
             <svg viewBox="0 0 20 20"><path class="ln" d="M5.5 3.2h6.3l3.2 3.2v10.4H5.5z M11.8 3.2v3.2H15"/><path class="ln" d="m8 11.4 1.6 1.6 3.2-3.4"/></svg>
           </span>
           <span class="fn-txt">
             <strong>作业批改</strong>
-            <small id="fnHwSub">今日作业 0/4</small>
+            <small id="fnHwSub">放到台灯下自动批改</small>
           </span>
           <span class="fn-pill num" id="fnHwPill">0/4</span>
         </div>
-        <p class="fn-desc">放到台灯下自动批改 · 漏题标问号</p>
-        <div class="fn-foot">
-          <span class="fn-no num">01</span>
-          <span class="fn-bar"><i id="fnHwBar" style="width:0%"></i></span>
-          <span class="fn-stat num" id="fnHwStat">0 / 4</span>
-        </div>
-      </button>
-
-      <!-- 02 笔记检查 -->
-      <button class="fn-card" type="button" data-route-go="notes">
-        <div class="fn-top">
-          <span class="fn-ico" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><rect class="ln" x="4.5" y="3.2" width="11" height="13.6" rx="1.6"/><path class="ln" d="M7.5 7.2h5M7.5 10.2h5M7.5 13.2h3.2"/></svg>
-          </span>
-          <span class="fn-txt">
-            <strong>笔记检查</strong>
-            <small>学习习惯诊断</small>
-          </span>
-        </div>
-        <p class="fn-desc">结构 · 重点 · 错题批注 · 书写</p>
-        <div class="fn-foot">
-          <span class="fn-no num">02</span>
-          <span class="fn-bar"><i id="fnNoteBar" style="width:73%"></i></span>
-          <span class="fn-stat num" id="fnNoteStat">上次 73</span>
-        </div>
-      </button>
-
-      <!-- 03 单词背诵 -->
-      <button class="fn-card" type="button" data-route-go="vocab">
-        <div class="fn-top">
-          <span class="fn-ico" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><rect class="ln" x="3.6" y="4.2" width="12.8" height="11.6" rx="1.8"/><path class="ln" d="M7.4 12.6 9.6 7.4l2.2 5.2M8 11.2h3.2M13.5 7.5v5"/></svg>
-          </span>
-          <span class="fn-txt">
-            <strong>单词背诵</strong>
-            <small id="fnVocabSub">智能推荐 12 词</small>
-          </span>
-          <span class="fn-pill num" id="fnVocabPill">12</span>
-        </div>
-        <p class="fn-desc">智能调词量 · 卡片 · 纸笔听写</p>
-        <div class="fn-foot">
-          <span class="fn-no num">03</span>
-          <span class="fn-bar"><i style="width:45%"></i></span>
-          <span class="fn-stat num" id="fnVocabStat">推荐 12 词</span>
-        </div>
-      </button>
-
-      <!-- 04 错题复习 -->
-      <button class="fn-card" type="button" data-route-go="mistakes">
-        <div class="fn-top">
-          <span class="fn-ico" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><path class="ln" d="M5.6 7.8a4.6 4.6 0 1 1 1.3 5.2M5.2 4.8v3.3h3.3"/></svg>
-          </span>
-          <span class="fn-txt">
-            <strong>错题复习</strong>
-            <small id="fnMkSub">暂无待复习错题</small>
-          </span>
-          <span class="fn-pill num" id="fnMkPill">0</span>
-        </div>
-        <p class="fn-desc">遗忘曲线排程 · 无纸化快刷</p>
-        <div class="fn-foot">
-          <span class="fn-no num">04</span>
-          <span class="fn-bar"><i id="fnMkBar" style="width:100%"></i></span>
-          <span class="fn-stat num" id="fnMkStat">保鲜 100%</span>
-        </div>
+        <span hidden><i id="fnHwBar"></i><span id="fnHwStat">0 / 4</span></span>
       </button>
     </div>
+
+    <!-- 次级学习工具收纳进二级折叠菜单，渐进展开不堆砌 -->
+    <details class="rail-submenu" id="railToolsMenu">
+      <summary class="rail-submenu-btn">
+        <span>专项巩固工具</span>
+        <span class="rail-sub-meta">
+          <i class="sub-alert-dot" id="railToolsAlertDot" hidden></i>
+          <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path class="ln" d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>
+        </span>
+      </summary>
+      <div class="rail-sub-list" role="navigation" aria-label="学习功能二级入口">
+        <button class="fn-card fn-sub-item" type="button" data-route-go="mistakes">
+          <div class="fn-top">
+            <span class="fn-txt">
+              <strong>错题复习</strong>
+              <small id="fnMkSub">暂无待复习错题</small>
+            </span>
+            <span class="fn-pill num" id="fnMkPill">0</span>
+          </div>
+          <span hidden><i id="fnMkBar"></i><span id="fnMkStat">保鲜 100%</span></span>
+        </button>
+
+        <button class="fn-card fn-sub-item" type="button" data-route-go="vocab">
+          <div class="fn-top">
+            <span class="fn-txt">
+              <strong>单词背诵</strong>
+              <small id="fnVocabSub">智能推荐 12 词</small>
+            </span>
+            <span class="fn-pill num" id="fnVocabPill">12</span>
+          </div>
+          <span hidden><span id="fnVocabStat">推荐 12 词</span></span>
+        </button>
+
+        <button class="fn-card fn-sub-item" type="button" data-route-go="notes">
+          <div class="fn-top">
+            <span class="fn-txt">
+              <strong>笔记检查</strong>
+              <small>课堂笔记结构诊断</small>
+            </span>
+            <span class="fn-pill num" id="fnNoteStat">上次 73</span>
+          </div>
+          <span hidden><i id="fnNoteBar"></i></span>
+        </button>
+      </div>
+    </details>
+
+    <div class="rail-spacer"></div>
 
     <div class="rail-posture" id="railCompanion" data-companion-status="studying">
       <div class="posture-status">
         <span class="posture-dot ok" id="railPostureDot"></span>
         <span id="railLampStatus">专注学习中</span>
-        <span class="kst-mini" data-conn-text>连接中</span>
-      </div>
-      <div class="posture-timer">
-        <strong>在座 <span class="num" id="railSeatClock">0:00</span></strong>
-        <span>专注 <b class="num" id="studyMin">0</b> 分钟</span>
-        <div class="posture-ctrls">
-          <button class="posture-ctrl-btn" id="companionVoiceBtn" type="button" title="切换手机提醒语音播报">语音开</button>
-          <button class="posture-ctrl-btn" id="companionToggleBtn" type="button" title="暂停或恢复桌面陪伴监测">暂停</button>
-        </div>
+        <span class="posture-min-inline"><b class="num" id="studyMin">0</b>m</span>
+        <details class="rail-ops-menu" id="railOpsMenu">
+          <summary class="posture-ctrl-btn" title="桌面监测与数据管理">设置 ▾</summary>
+          <div class="rail-ops-pop">
+            <div class="ops-stat-line">在座时长 <strong class="num" id="railSeatClock">0:00</strong> · <span data-conn-text>连接中</span></div>
+            <div class="ops-btn-row">
+              <button class="posture-ctrl-btn" id="companionVoiceBtn" type="button" aria-pressed="true">语音开</button>
+              <button class="posture-ctrl-btn" id="companionToggleBtn" type="button" aria-pressed="false">暂停</button>
+              <button class="posture-ctrl-btn clear-btn" id="clearQuestionsBtn" data-clear-questions type="button" title="清空当前已识别的作业题目与抓拍记录" disabled>清空识别</button>
+            </div>
+            <div class="posture-tags" id="railPostureTags">
+              <span class="posture-chip privacy">端侧本地监测 · 画面不出设备</span>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="posture-alert-banner" id="railPhoneBanner" hidden>检测到桌上有手机 · 已先语音提醒小宇</div>
-      <div class="posture-tags" id="railPostureTags">
-        <span class="posture-chip privacy">端侧本地监测 · 画面不出设备</span>
-      </div>
       <span class="proto" id="footNote" hidden></span>
     </div>
   </aside>
@@ -161,32 +143,38 @@
           <p class="ov-date" id="ovDateLine">11月6日 周四 · 九年级上学期 第 10 周</p>
           <h1 class="ov-hello" id="ovGreeting">晚上好，小宇</h1>
         </div>
-        <div class="ov-kpis">
-          <div class="kpi-ring-item">
-            <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
-              <circle class="kr-bg" cx="22" cy="22" r="18"/>
-              <circle class="kr-fg dark" id="kpiLitCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="29.4"/>
-            </svg>
-            <div class="kpi-meta">
-              <strong class="num" id="kpiLitVal">74%</strong>
-              <span>知识图谱点亮率</span>
+        <details class="ov-kpi-menu" id="ovKpiMenu">
+          <summary class="ov-kpi-trigger">
+            <span>学情概览 · 图谱点亮 <strong class="num" id="kpiLitBrief">74%</strong></span>
+            <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path class="ln" d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>
+          </summary>
+          <div class="ov-kpis">
+            <div class="kpi-ring-item">
+              <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="kr-bg" cx="22" cy="22" r="18"/>
+                <circle class="kr-fg dark" id="kpiLitCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="29.4"/>
+              </svg>
+              <div class="kpi-meta">
+                <strong class="num" id="kpiLitVal">74%</strong>
+                <span>知识图谱点亮率</span>
+              </div>
+            </div>
+            <div class="kpi-ring-item">
+              <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="kr-bg" cx="22" cy="22" r="18"/>
+                <circle class="kr-fg green" id="kpiFreshCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="32.8"/>
+              </svg>
+              <div class="kpi-meta">
+                <strong class="num" id="kpiFreshVal">71%</strong>
+                <span>错题记忆保鲜度</span>
+              </div>
+            </div>
+            <div class="kpi-streak">
+              <div class="ks-num"><strong class="num" id="kpiStreakVal">23</strong><span>天</span></div>
+              <div class="ks-lbl">连续学习</div>
             </div>
           </div>
-          <div class="kpi-ring-item">
-            <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
-              <circle class="kr-bg" cx="22" cy="22" r="18"/>
-              <circle class="kr-fg green" id="kpiFreshCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="32.8"/>
-            </svg>
-            <div class="kpi-meta">
-              <strong class="num" id="kpiFreshVal">71%</strong>
-              <span>错题记忆保鲜度</span>
-            </div>
-          </div>
-          <div class="kpi-streak">
-            <div class="ks-num"><strong class="num" id="kpiStreakVal">23</strong><span>天</span></div>
-            <div class="ks-lbl">连续学习</div>
-          </div>
-        </div>
+        </details>
       </header>
 
       <section class="subject-stage" aria-label="学科卡片">
@@ -506,71 +494,85 @@
       </div>
     </main>
 
-    <!-- 视图 2：人教版学科知识图谱二级页面（数学 / 英语共用高精交互视图） -->
+    <!-- 视图 2：人教版学科知识图谱二级页面（网状大节点 + 二级小节/细化知识点 + 三套可选样式） -->
     <section class="view-graph" id="viewGraph" aria-label="学科知识图谱" hidden>
       <header class="kg-topbar">
         <button class="kg-back" id="kgBack" type="button">
           <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-          <span>双科总览</span>
+          <span>总览</span>
         </button>
+        <button class="kg-return-hw" id="kgReturnHw" type="button" hidden>← 返回刚才批改题</button>
+
         <div class="kg-head-main">
           <div class="kg-subj-switch" role="tablist" aria-label="切换学科图谱">
-            <button type="button" role="tab" data-kg-subj="math" aria-selected="true">01 初中数学</button>
-            <button type="button" role="tab" data-kg-subj="en" aria-selected="false">02 初中英语</button>
+            <button type="button" role="tab" data-kg-subj="math" aria-selected="true">01 数学</button>
+            <button type="button" role="tab" data-kg-subj="en" aria-selected="false">02 英语</button>
           </div>
-          <span class="kg-pub" id="kgPublisher">人教版 · 七年级上册 — 九年级下册</span>
+          <span class="kg-anchor-chip" id="kgAnchorChip"></span>
+          <span class="kg-pub" id="kgPublisher" hidden>人教版</span>
         </div>
+
         <div class="kg-head-right">
-          <div class="kg-mode-switch" id="kgModeSwitch" role="group" aria-label="图谱视角">
-            <button type="button" data-kg-mode="map" aria-pressed="true">星轨图谱</button>
-            <button type="button" data-kg-mode="syllabus" aria-pressed="false">章节全览</button>
+          <div class="kg-style-switch" id="kgStyleSwitch" role="group" aria-label="知识图谱样式选择">
+            <button type="button" data-kg-style="net" aria-pressed="true" title="全景网状拓扑连接 + 点击大节点展开卫星小节">样式一 · 星网拓扑</button>
+            <button type="button" data-kg-style="lane" aria-pressed="false" title="三大知识域脉络网 + 点击大节点原地展开小节与考点">样式二 · 脉络泳道</button>
+            <button type="button" data-kg-style="radial" aria-pressed="false" title="前后置中心脑图 + 大节点→小节→细化点三级树">样式三 · 聚焦脑图</button>
           </div>
-          <div class="kg-search-box">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="ln" cx="9" cy="9" r="5.2"/><path class="ln" d="m13 13 3.6 3.6"/></svg>
-            <input type="search" id="kgSearch" placeholder="搜索章节、公式、语法或词汇…" aria-label="搜索知识点">
-          </div>
+
+          <!-- 次级筛选、搜索、全章表与图例收纳进二级菜单 -->
+          <details class="kg-more-menu" id="kgMoreMenu">
+            <summary class="kg-more-btn">筛选与查找 ▾</summary>
+            <div class="kg-more-pop">
+              <div class="kg-search-box">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="ln" cx="9" cy="9" r="5.2"/><path class="ln" d="m13 13 3.6 3.6"/></svg>
+                <input type="search" id="kgSearch" placeholder="搜索大节点、小节、公式或语法…" aria-label="搜索知识点">
+              </div>
+              <div class="kg-pop-row">
+                <span class="kg-pop-lbl">辅助视图</span>
+                <div class="kg-mode-switch" id="kgModeSwitch" role="group" aria-label="图谱视角">
+                  <button type="button" data-kg-mode="map" aria-pressed="true">网状图谱</button>
+                  <button type="button" data-kg-mode="syllabus" aria-pressed="false">教材全章目录</button>
+                </div>
+              </div>
+              <div class="kg-pop-row">
+                <span class="kg-pop-lbl">册别范围</span>
+                <div class="kg-book-tabs" id="kgBookTabs" role="tablist" aria-label="按册筛选"></div>
+              </div>
+              <div class="kg-legend">
+                <span><i class="lg mastered"></i>已掌握</span>
+                <span><i class="lg learning"></i>正在学</span>
+                <span><i class="lg next"></i>待解锁</span>
+                <span><i class="lg locked"></i>未学</span>
+              </div>
+            </div>
+          </details>
         </div>
       </header>
 
-      <!-- 今日学习定位横幅 -->
-      <div class="kg-banner" id="kgBanner"></div>
+      <div class="kg-banner" id="kgBanner" hidden></div>
 
-      <!-- 册别筛选与图例 -->
-      <div class="kg-subbar">
-        <div class="kg-book-tabs" id="kgBookTabs" role="tablist" aria-label="按册筛选"></div>
-        <div class="kg-legend">
-          <span><i class="lg mastered"></i>已掌握</span>
-          <span><i class="lg learning"></i>今天正在学</span>
-          <span><i class="lg next"></i>即将解锁</span>
-          <span><i class="lg locked"></i>待学习</span>
-        </div>
-      </div>
-
-      <!-- 图谱主体 + 右侧知识点详情抽屉 -->
-      <div class="kg-workspace">
+      <!-- 图谱主体 + 按需滑出的右侧二级知识点详情抽屉 -->
+      <div class="kg-workspace" id="kgWorkspace">
         <div class="kg-canvas-wrap" id="kgCanvasWrap">
           <div class="kg-canvas" id="kgCanvas"></div>
         </div>
-        <aside class="kg-inspector" id="kgInspector" aria-label="知识点详情"></aside>
+        <aside class="kg-inspector" id="kgInspector" aria-label="知识点详情" hidden></aside>
       </div>
     </section>
 
-    <!-- 视图 3：二级功能学习抽屉（笔记检查 / 单词背诵轻量二级页，保证左侧每个入口均可点可用） -->
+    <!-- 视图 3：二级功能学习页面（笔记检查 / 单词背诵 / 错题复习） -->
     <section class="view-feature" id="viewFeature" aria-label="学习工具页" hidden>
       <header class="kg-topbar">
         <button class="kg-back" type="button" data-route-go="overview">
           <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-          <span>双科总览</span>
+          <span>总览</span>
         </button>
         <h2 class="vf-title" id="vfTitle">单词背诵</h2>
-        <div class="kg-head-right">
-          <button class="mini on" type="button" data-route-go="workbench" data-wb-tab="hw">打开台灯实拍工作台 →</button>
-        </div>
       </header>
       <div class="vf-body" id="vfBody"></div>
     </section>
 
-    <!-- 视图 4：识别与AI批改二级工作台（原三栏 WebUI 完整保留） -->
+    <!-- 视图 4：识别与AI批改二级工作台 -->
     <div class="app" id="app" data-pane="cam" hidden>
       <!-- 窄屏头部 -->
       <header class="mhead">
@@ -580,29 +582,35 @@
         <span class="mright"><span class="tc num" data-clock></span></span>
       </header>
 
-      <!-- 左栏：识别出的题 -->
+      <!-- 左栏：识别出的题（精简顶栏，次要视图与清空收纳至二级菜单） -->
       <aside class="side" aria-label="识别出来的题">
         <div class="side-top">
           <button class="wb-back-btn" type="button" data-route-go="overview" title="返回双科总览">
             <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-            <span>返回总览</span>
+            <span>总览</span>
           </button>
           <span class="sp"></span>
-          <span class="wb-badge">台灯识别</span>
+          <details class="wb-drop" id="sideViewMenu">
+            <summary class="mini">视图与操作 ▾</summary>
+            <div class="wb-drop-pop">
+              <nav class="nav" aria-label="视图">
+                <button data-view="hw" aria-current="page"><svg viewBox="0 0 20 20"><path class="ln" d="M5 3.5h7l3 3v10H5z M12 3.5v3h3 M7.5 10h5 M7.5 13h3.5"/></svg>今晚作业<span class="cnt" id="cntHw"></span></button>
+                <button data-view="mistakes"><svg viewBox="0 0 20 20"><path class="ln" d="M4 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 0-1.5-1.5H4zM16 4.5h-4.5A1.5 1.5 0 0 0 10 6v10a1.5 1.5 0 0 1 1.5-1.5H16z"/></svg>本场错题<span class="cnt" id="cntMk"></span></button>
+                <button data-view="report"><svg viewBox="0 0 20 20"><path class="ln" d="M4 16V4 M4 16h12 M7.5 13v-3 M10.5 13V7 M13.5 13V9"/></svg>学情统计</button>
+              </nav>
+              <div class="wb-drop-sep"></div>
+              <button class="posture-ctrl-btn clear-btn wb-drop-act" id="wbClearQuestionsBtn" data-clear-questions type="button" title="清空当前已识别的作业题目与抓拍记录" disabled>清空当前识别题目</button>
+            </div>
+          </details>
         </div>
-        <div class="kid"><span class="kav">台</span><span>学习台灯</span><span class="kdot" data-conn-dot></span><span class="kst" data-conn-text>连接中</span></div>
-        <nav class="nav" aria-label="视图">
-          <button data-view="hw" aria-current="page"><svg viewBox="0 0 20 20"><path class="ln" d="M5 3.5h7l3 3v10H5z M12 3.5v3h3 M7.5 10h5 M7.5 13h3.5"/></svg>今晚作业<span class="cnt" id="cntHw"></span></button>
-          <button data-view="mistakes"><svg viewBox="0 0 20 20"><path class="ln" d="M4 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 0-1.5-1.5H4zM16 4.5h-4.5A1.5 1.5 0 0 0 10 6v10a1.5 1.5 0 0 1 1.5-1.5H16z"/></svg>错题本<span class="cnt" id="cntMk"></span></button>
-          <button data-view="report"><svg viewBox="0 0 20 20"><path class="ln" d="M4 16V4 M4 16h12 M7.5 13v-3 M10.5 13V7 M13.5 13V9"/></svg>报告</button>
-        </nav>
+        <div class="kid" hidden><span class="kav">台</span><span>学习台灯</span><span class="kdot" data-conn-dot></span><span class="kst" data-conn-text>连接中</span></div>
         <div class="side-body" id="sideBody"></div>
         <div class="side-foot">
-          <span>今晚已批改 · 实时联动双科知识图谱</span>
+          <span>点选错题可直达知识点或举一反三练习</span>
         </div>
       </aside>
 
-      <!-- 中栏：书桌画面 -->
+      <!-- 中栏：书桌画面（单行清爽顶栏，低频上传/自动识别/录制收纳进二级菜单） -->
       <section class="main" aria-label="书桌画面">
         <div class="bar">
           <span class="live-dot" id="liveDot" aria-hidden="true"></span>
@@ -612,18 +620,20 @@
             <button class="mini" id="btnView" type="button" hidden></button>
             <button class="mini" id="btnGrade" type="button" hidden>批改本页</button>
             <input type="file" id="fileInject" accept="image/jpeg,image/png,image/webp" hidden>
-            <button class="mini" id="btnUpload" type="button" title="上传任意试卷照片（含未预设模板）">上传卷子</button>
-            <button class="mini" id="btnCapture" type="button" title="立即抓拍并批改">抓拍</button>
-            <span class="tc num hide-md hide-sm" data-clock></span>
+            <button class="mini on" id="btnCapture" type="button" title="立即抓拍并批改">抓拍批改</button>
+            <details class="wb-drop right" id="camMoreMenu">
+              <summary class="mini">更多 ▾</summary>
+              <div class="wb-drop-pop wide" id="captureTools">
+                <button class="wb-drop-act" id="btnUpload" type="button" title="上传任意试卷照片（含未预设模板）">上传试卷照片批改…</button>
+                <button class="wb-drop-act" id="btnAutoCapture" type="button" aria-pressed="true">自动识别：开</button>
+                <div class="wb-drop-note" id="autoCaptureState" role="status">等待检测状态…</div>
+                <button class="wb-drop-act" id="btnRecord" type="button" hidden>录制样本</button>
+                <button class="wb-drop-act" id="btnRecordMark" type="button" hidden>标记已放稳</button>
+                <div class="wb-drop-note" id="recordState" role="status"></div>
+              </div>
+            </details>
+            <span class="tc num hide-md hide-sm" data-clock hidden></span>
           </span>
-        </div>
-        <div class="capture-tools" id="captureTools">
-          <button class="mini" id="btnAutoCapture" type="button" aria-pressed="true">自动识别：开</button>
-          <span id="autoCaptureState" role="status">等待检测状态…</span>
-          <span class="sp"></span>
-          <button class="mini" id="btnRecord" type="button" hidden>录制样本</button>
-          <button class="mini" id="btnRecordMark" type="button" hidden>标记已放稳</button>
-          <span id="recordState" role="status"></span>
         </div>
         <details class="recordings-panel" id="recordingsPanel" hidden>
           <summary>临时采集 · 已录样本</summary>
@@ -640,6 +650,8 @@
               <svg class="ovl" id="ovl" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
             </div>
             <div class="vig"></div>
+            <!-- 错题旁联动弹出卡：展示关联知识点与一键举一反三练习 -->
+            <div class="stage-kp-pop" id="stageKpPop" role="region" aria-label="错题关联知识点与巩固入口" hidden></div>
             <div class="cam-badge" id="camBadge" hidden><span class="ring"></span><span id="camBadgeT"></span></div>
             <div class="cam-msg" id="camMsg" hidden></div>
             <div class="cap" id="cap" hidden><span class="who" id="capWho">小宇</span><span class="t" id="capT"></span></div>
@@ -658,13 +670,18 @@
         <div class="p-body" id="pBody"></div>
         <div class="composer-wrap">
           <div class="composer" id="composer">
-            <div class="c-text"><textarea class="c-in" id="ask" rows="1" placeholder="问问今晚整体的学习情况…" aria-label="向AI学伴提问" enterkeyhint="send"></textarea><div class="c-voice" id="cVoice" hidden></div></div>
+            <div class="c-text"><textarea class="c-in" id="ask" rows="1" placeholder="有疑问随时输入或语音提问…" aria-label="向AI学伴提问" enterkeyhint="send"></textarea><div class="c-voice" id="cVoice" hidden></div></div>
             <div class="c-row">
-              <span class="seg" role="group" aria-label="语音模式" id="vmode">
-                <button type="button" data-mode="vad" aria-pressed="false" title="免提：自动检测说话，可随时打断">免提</button>
-                <button type="button" data-mode="ptt" aria-pressed="false" title="按住麦克风说话">按住说</button>
-                <button type="button" data-mode="off" aria-pressed="false" title="关闭语音输入">关</button>
-              </span>
+              <details class="wb-drop up" id="vmodeDrop">
+                <summary class="mini vmode-sum">语音模式 ▾</summary>
+                <div class="wb-drop-pop">
+                  <span class="seg seg-col" role="group" aria-label="语音模式" id="vmode">
+                    <button type="button" data-mode="vad" aria-pressed="false" title="免提：自动检测说话，可随时打断">免提对话</button>
+                    <button type="button" data-mode="ptt" aria-pressed="false" title="按住麦克风说话">按住说话</button>
+                    <button type="button" data-mode="off" aria-pressed="false" title="关闭语音输入">关闭语音</button>
+                  </span>
+                </div>
+              </details>
               <span class="sp"></span>
               <button class="icon-btn" type="button" id="mic" aria-label="麦克风"><svg viewBox="0 0 20 20"><rect class="ln" x="7.5" y="3" width="5" height="9" rx="2.5"/><path class="ln" d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.8V17"/></svg></button>
               <button class="c-send" type="button" id="send" aria-label="发送"></button>

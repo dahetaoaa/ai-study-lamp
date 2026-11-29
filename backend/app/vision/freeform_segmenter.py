@@ -36,8 +36,16 @@ SECTION_RE = re.compile(
     r")"
 )
 SECTION_CONT_RE = re.compile(
-    r"^\s*(?:[\(（]?\s*(?:每小题|小题\s*\d+\s*分|满分)|完整\s*[。.）)]|从每小题|选出)"
+    r"^\s*(?:[\(（]?\s*(?:每小题|小题\s*\d+\s*分|满分|每段对话读|短文读)|完整\s*[。.）)]|从每小题|选出)"
 )
+LISTENING_SECTION_RE = re.compile(
+    r"^\s*(?:(?:听)?(?:对话|短文|句子)\s*听下面|听下面\s*[一二三四五六七八九十\d]+\s*段|"
+    r"听短文\s+根据|[\(（]?\s*(?:每段对话|短文)读[一二三两]遍)"
+)
+DIALOGUE_PROMPT_RE = re.compile(
+    r"(?:对话|短文|材料)\s*[，,]\s*(?:回答|完成)\s*第\s*([\d、,，\-—~至到和与\s]+?)\s*小?题"
+)
+NOTE_LINE_RE = re.compile(r"^\s*注意\s*[:：]")
 EXAM_HEADER_RE = re.compile(
     r"(?:月考|期中|期末|质检|摸底|联考|模拟|学年|学期|试卷|答题卡|注意事项|考试时间|"
     r"(?:学校|姓名|班级|考号|座号|准考证)\s*[:：])"
@@ -405,15 +413,18 @@ def _prepare_blocks_and_rows(
 
 
 def _extract_options_from_texts(texts: list[str]) -> list[str]:
-    """从文本行/块列表中稳健提取 A.~F. 选项（支持单块无点号如 'A 电动'、'C John' 及多选项同行）。"""
-    has_dotted = any(OPT_MARKER_RE.search(t) for t in texts)
+    """从文本行/块列表中稳健提取 A.~F. 选项（支持单块无点号如 'A 电动'、'C John'、多选项同行及左边缘截断丢失 'A.'）。"""
+    clean_texts = [ln.strip() for ln in texts if ln and ln.strip()]
+    has_dotted = any(OPT_MARKER_RE.search(t) for t in clean_texts)
     opts: list[str] = []
-    for ln in texts:
-        s = ln.strip()
-        if not s:
-            continue
+    for li, s in enumerate(clean_texts):
         matches = list(OPT_MARKER_RE.finditer(s))
         if matches:
+            # 若整行包含 B.、C. 等两个及以上选项且起始为 B.，行首非空残留片段即为左边缘被裁掉 'A.' 的 A 选项
+            if len(matches) >= 2 and matches[0].group(1) == "B" and matches[0].start() > 0:
+                lead = s[: matches[0].start()].strip()
+                if lead and not lead.endswith(("?", "？")) and not QNUM_RE.match(lead):
+                    opts.append(f"A. {lead}")
             for idx, m in enumerate(matches):
                 end = matches[idx + 1].start() if idx + 1 < len(matches) else len(s)
                 val = s[m.end() : end].strip()
@@ -423,6 +434,16 @@ def _extract_options_from_texts(texts: list[str]) -> list[str]:
             m_loose = OPT_LOOSE_LINE_RE.match(s)
             if m_loose and (has_dotted or len(s) <= 90):
                 opts.append(f"{m_loose.group(1)}. {s[m_loose.end():].strip()}")
+            elif (
+                has_dotted
+                and not opts
+                and li + 1 < len(clean_texts)
+                and re.match(r"^B\s*[.．、\)）]", clean_texts[li + 1])
+                and not s.endswith(("?", "？"))
+                and not QNUM_RE.match(s)
+            ):
+                # 分块识别时，紧邻 B. 块之前的无标记残留块即为左边缘被裁掉 'A.' 的 A 选项
+                opts.append(f"A. {s}")
 
     seen = set()
     uniq = []
@@ -438,9 +459,28 @@ def _extract_options_from_texts(texts: list[str]) -> list[str]:
 
 def _is_option_row_text(txt: str) -> bool:
     s = txt.strip()
-    return bool(re.match(r"^[A-H]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s)) or (
-        bool(OPT_LOOSE_LINE_RE.match(s)) and len(s) <= 90
-    )
+    if re.match(r"^[A-H]\s*[.．、\)）](?:\s|$|[A-Za-z一-鿿$])", s):
+        return True
+    if OPT_LOOSE_LINE_RE.match(s) and len(s) <= 90:
+        return True
+    # 左边缘裁掉 'A.' 的同行选项（如 "ndy. B. Nancy. C. Jane."），行内含 >=2 个不同选项标记且非题号起步
+    if not QNUM_RE.match(s):
+        markers = [m.group(1) for m in OPT_MARKER_RE.finditer(s)]
+        if len(set(markers)) >= 2 and "B" in markers:
+            return True
+    return False
+
+
+def _parse_dialogue_qnos(num_expr: str) -> list[str]:
+    """解析 '6'、'10、11'、'10-12' 等听力引导语中的小题号列表。"""
+    s = str(num_expr or "").strip()
+    m_range = re.fullmatch(r"(\d{1,3})\s*[\-—~至到]\s*(\d{1,3})", s)
+    if m_range:
+        lo, hi = int(m_range.group(1)), int(m_range.group(2))
+        if 1 <= lo <= hi <= 110 and hi - lo <= 15:
+            return [str(n) for n in range(lo, hi + 1)]
+    nums = [n for n in re.findall(r"\d{1,3}", s) if 1 <= int(n) <= 110]
+    return nums
 
 
 def _is_single_letter_token(txt: str) -> str | None:
@@ -725,10 +765,18 @@ def build_freeform_page_from_vlm_json(
     if gray is None:
         gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     raw_qs = [q for q in (parsed.get("questions") or []) if isinstance(q, dict)]
+    subject_texts = [str(q.get("stem", "")) for q in raw_qs]
+    for q in raw_qs:
+        if isinstance(q.get("options"), list):
+            subject_texts.extend(str(o) for o in q["options"])
+    if isinstance(parsed.get("passages"), dict):
+        subject_texts.extend(str(v) for v in parsed["passages"].values())
+    if isinstance(parsed.get("_ocr_blocks"), list):
+        subject_texts.extend(str(b.get("text", "")) for b in parsed["_ocr_blocks"] if isinstance(b, dict))
     subject = (
         parsed.get("subject")
         if parsed.get("subject") in ("math", "en")
-        else _infer_subject([str(q.get("stem", "")) for q in raw_qs])
+        else _infer_subject(subject_texts)
     )
     title = parsed.get("title") or ("数学自由识别卷" if subject == "math" else "英语自由识别卷")
     paper_id = "free_" + uuid4().hex[:8]
@@ -943,17 +991,23 @@ def build_freeform_page_from_lines(
 
     n_rows = len(rows)
     row_tags = ["text"] * n_rows
+    dialogue_qnos: dict[int, list[str]] = {}
 
-    # 1) 标记大题分节标题及紧随的换行指令说明、试卷考号头部
+    # 1) 标记大题分节标题、听力对话引导语及紧随的换行指令说明、试卷考号头部
     for i, r in enumerate(rows):
         t = r["text"].strip()
-        if SECTION_RE.match(t):
+        m_dp = DIALOGUE_PROMPT_RE.search(t)
+        if m_dp:
+            row_tags[i] = "dialogue_prompt"
+            dialogue_qnos[i] = _parse_dialogue_qnos(m_dp.group(1))
+            continue
+        if SECTION_RE.match(t) or LISTENING_SECTION_RE.match(t):
             row_tags[i] = "section"
             continue
         if i > 0 and row_tags[i - 1] == "section" and len(t) <= 45 and SECTION_CONT_RE.match(t):
             row_tags[i] = "section"
             continue
-        if EXAM_HEADER_RE.search(t) and i <= 8:
+        if NOTE_LINE_RE.match(t) or (EXAM_HEADER_RE.search(t) and i <= 8):
             row_tags[i] = "header"
             continue
 
@@ -1014,6 +1068,9 @@ def build_freeform_page_from_lines(
         # 绝不从 "题号. " 行起步误判成阅读短文（避免双行对话选择题如 23. 被吞成 passage）
         if QNUM_RE.match(t):
             return False
+        # 若紧邻下一行就是选项行，说明本行是选择题题干（即使左边缘题号被裁切），不能当成阅读短文吞掉
+        if i + 1 < n_rows and row_tags[i + 1] == "text" and _is_option_row_text(rows[i + 1]["text"]):
+            return False
         en_cnt = len(ENG_LETTER_RE.findall(t))
         if en_cnt >= 3:
             return True
@@ -1033,9 +1090,11 @@ def build_freeform_page_from_lines(
             emb_pat = re.compile(r"(?:^|[\s.?!,;:\"”'’])(\d{1,3})\s*[.．]?(?=\s+[A-Z]|$|\n)")
             emb_vals_seen: list[int] = []
             while j < n_rows:
-                if row_tags[j] in ("section", "header", "passage_label", "orphan_opt"):
+                if row_tags[j] in ("section", "header", "passage_label", "orphan_opt", "dialogue_prompt"):
                     break
                 if _is_option_row_text(rows[j]["text"]) or _row_has_multi_labels(rows[j]):
+                    break
+                if j > start_r and j + 1 < n_rows and row_tags[j + 1] == "text" and _is_option_row_text(rows[j + 1]["text"]):
                     break
                 mj = QNUM_RE.match(rows[j]["text"])
                 if mj:
@@ -1188,6 +1247,68 @@ def build_freeform_page_from_lines(
         if b0["box"][0] < page_w * 0.42 or re.match(r"^\s*\d{1,3}\s*[.．]\s*[A-D]\s*[.．]", r["text"]):
             q_starts.append((i, num_str))
 
+    # 5b) 兜底恢复左边缘题号被裁切的选择题（题干行紧接选项行，或位于听力引导语“回答第X小题”下方）
+    claimed_rows = {r_idx for r_idx, _ in q_starts}
+    # 将已由显式题号覆盖的行区间也标记，避免重复切分
+    existing_spans = []
+    for idx_q, (rs, _) in enumerate(q_starts):
+        re_lim = q_starts[idx_q + 1][0] if idx_q + 1 < len(q_starts) else n_rows
+        existing_spans.append((rs, re_lim))
+
+    def _row_in_existing_q(ri: int) -> bool:
+        for rs, re_lim in existing_spans:
+            if rs <= ri < re_lim:
+                # 若之间被 dialogue_prompt 或 section 隔断，则后续行不属于上一道显式题
+                if any(row_tags[k] in ("dialogue_prompt", "section") for k in range(rs + 1, ri + 1)):
+                    continue
+                return True
+        return False
+
+    recovered_starts: list[tuple[int, str]] = []
+    pending_dp_qnos: list[str] = []
+    last_assigned_num = max((int(qn) for _, qn in q_starts if qn.isdigit()), default=0)
+    ri = 0
+    while ri < n_rows:
+        if row_tags[ri] == "dialogue_prompt":
+            pending_dp_qnos = list(dialogue_qnos.get(ri, []))
+            ri += 1
+            continue
+        if row_tags[ri] != "text" or ri in claimed_rows or _row_in_existing_q(ri):
+            ri += 1
+            continue
+        t_cur = rows[ri]["text"].strip()
+        if _is_option_row_text(t_cur):
+            ri += 1
+            continue
+        # 检查紧邻下方 1~2 行是否出现选项行（兼容两行题干或双行选项）
+        opt_ri = None
+        for look in (ri + 1, ri + 2):
+            if look >= n_rows or row_tags[look] != "text" or look in claimed_rows:
+                break
+            if _is_option_row_text(rows[look]["text"]):
+                opt_ri = look
+                break
+            if len(rows[look]["text"].strip()) > 95:
+                break
+        if opt_ri is not None:
+            if pending_dp_qnos:
+                qno_str = pending_dp_qnos.pop(0)
+                last_assigned_num = max(last_assigned_num, int(qno_str))
+            else:
+                last_assigned_num += 1
+                qno_str = str(last_assigned_num)
+            recovered_starts.append((ri, qno_str))
+            # 跳过本题的连续选项行（最多 4 行），避免选项行被当成下一题
+            nxt = opt_ri + 1
+            while nxt < n_rows and nxt < opt_ri + 4 and row_tags[nxt] == "text" and _is_option_row_text(rows[nxt]["text"]):
+                nxt += 1
+            ri = nxt
+            continue
+        ri += 1
+
+    if recovered_starts:
+        q_starts = sorted(q_starts + recovered_starts, key=lambda pair: pair[0])
+
     # 若整页既无嵌入式题也无常规题号，整页有效文本兜底作第 1 题
     if not q_starts and not any(ps["kind"] == "embed" for ps in passage_spans):
         first_valid = next((i for i in range(n_rows) if row_tags[i] == "text"), None)
@@ -1201,7 +1322,7 @@ def build_freeform_page_from_lines(
         r_end_limit = q_starts[k + 1][0] if k + 1 < len(q_starts) else n_rows
         seg_rows = []
         for ri in range(r_start, r_end_limit):
-            if seg_rows and row_tags[ri] in ("section", "passage_label", "passage", "consumed_embed", "header"):
+            if seg_rows and row_tags[ri] in ("section", "passage_label", "passage", "consumed_embed", "header", "dialogue_prompt"):
                 break
             if seg_rows and (rows[ri]["y0"] - seg_rows[-1]["y1"]) > page_h * 0.14:
                 break

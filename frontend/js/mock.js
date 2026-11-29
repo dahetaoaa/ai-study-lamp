@@ -195,6 +195,14 @@ export class MockTransport {
       case 'session.reset':
         this.after(50, () => this.emit({ type: 'error', code: 'MOCK_MODE', message: '回放模式不连接相机与后端，此操作仅在真实环境可用', recoverable: true }));
         break;
+      case 'session.clear_questions':
+        d.captures = {};
+        d.questions = {};
+        d.active_capture_id = null;
+        d.selected_question_uid = null;
+        d.threads = { all: [...(d.threads?.all || [])] };
+        this.after(20, () => this.emit(structuredClone(d)));
+        break;
       default:
         break; // voice.ptt / voice.playback_state 等：回放模式忽略
     }

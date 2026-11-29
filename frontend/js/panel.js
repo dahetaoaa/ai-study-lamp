@@ -3,6 +3,7 @@
 
 import { S, thread, viewStatus, captureStats, capturesInOrder, variantsForQuestion, applyServerEvent } from './store.js';
 import { $, $$, esc, rich, tex, plain, subjectName, extractChoiceLetter, RM } from './util.js';
+import { resolveQuestionKnowledge } from './knowledge-link.js';
 
 const IC = {
   ok: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ln" d="M6.4 10.3l2.4 2.4 4.8-5.2" style="stroke-width:1.8"/></svg>',
@@ -490,6 +491,35 @@ export function createPanel(app) {
       `<div class="chat" id="thread" data-key="${esc(key)}" data-ph="${ph}">${msgs.map(msgHTML).join('')}</div></section>`;
   }
 
+  function kpBridgeHTML(q) {
+    if (!q || q.qtype === 'listening' || q.qtype === 'writing') return '';
+    const v = viewStatus(q);
+    if (!['wrong', 'right', 'blank', 'uncertain'].includes(v)) return '';
+    const cap = S.d.captures?.[q.capture_id] || {};
+    const kp = resolveQuestionKnowledge(q, cap);
+    const isWrong = v === 'wrong';
+    return `<section class="blk kp-bridge-blk${isWrong ? ' wrong' : ''}">` +
+      `<div class="kp-bridge-row">` +
+        `<button type="button" class="kp-bridge-link" data-jump-kg="${esc(q.question_uid)}" title="在知识图谱中定位并展开细化考点">` +
+          `<span class="kpb-lbl">对应知识点</span>` +
+          `<strong class="kpb-path">${esc(kp.macroTitle)} › ${esc(kp.sectionTitle)}</strong>` +
+          `<span class="kpb-go">看图谱 →</span>` +
+        `</button>` +
+      `</div>` +
+      (isWrong && kp.keyPoints?.[0] ? `<p class="kp-bridge-tip">要点：${esc(kp.keyPoints[0])}</p>` : '') +
+    `</section>`;
+  }
+
+  function secondaryDetailsHTML(q) {
+    const inner = ocrHTML(q) + diagHTML(q) + boardHTML(q.board_steps);
+    if (!inner) return '';
+    const open = S.ui.detailOpen?.has(q.question_uid) ? ' open' : '';
+    return `<details class="blk sub-fold" data-detail-uid="${esc(q.question_uid)}"${open}>` +
+      `<summary class="sub-fold-sum"><span>手写识别与分步板书详情</span><span class="r">展开查看 ▾</span></summary>` +
+      `<div class="sub-fold-body">${inner}</div>` +
+    `</details>`;
+  }
+
   /* ---------- 渲染 ---------- */
   function render() {
     head();
@@ -505,7 +535,7 @@ export function createPanel(app) {
         (evs.length ? `<ol class="tl" id="tl">${evs.map((e, i) => evHTML(e, i === 0 && S.ui.freshEvent === e.id)).join('')}</ol>` : '<p class="muted">台灯已就绪。把作业纸放到台灯下就会自动开始。</p>') + '</section>';
       if (thread('all').length || S.ui.pending.some((p) => p.key === 'all')) h += threadHTML('all');
     } else {
-      h += passageHTML(q) + stemHTML(q) + ocrHTML(q) + verdictHTML(q) + diagHTML(q) + explainHTML(q) + boardHTML(q.board_steps) + variantSectionHTML(q) + threadHTML(q.question_uid);
+      h += passageHTML(q) + stemHTML(q) + verdictHTML(q) + kpBridgeHTML(q) + explainHTML(q) + variantSectionHTML(q) + secondaryDetailsHTML(q) + threadHTML(q.question_uid);
     }
     S.ui.freshEvent = null;
     body.innerHTML = h;
@@ -621,9 +651,15 @@ export function createPanel(app) {
   $$('#vmode button').forEach((b) => b.addEventListener('click', () => app.setVoiceMode(b.dataset.mode)));
   body.addEventListener('toggle', (e) => {
     const d = e.target;
-    if (!d.classList?.contains('passage')) return;
-    S.ui.passageOpen = S.ui.passageOpen || new Set();
-    if (d.open) S.ui.passageOpen.add(d.dataset.pid); else S.ui.passageOpen.delete(d.dataset.pid);
+    if (d.classList?.contains('passage')) {
+      S.ui.passageOpen = S.ui.passageOpen || new Set();
+      if (d.open) S.ui.passageOpen.add(d.dataset.pid); else S.ui.passageOpen.delete(d.dataset.pid);
+      return;
+    }
+    if (d.classList?.contains('sub-fold') && d.dataset.detailUid) {
+      S.ui.detailOpen = S.ui.detailOpen || new Set();
+      if (d.open) S.ui.detailOpen.add(d.dataset.detailUid); else S.ui.detailOpen.delete(d.dataset.detailUid);
+    }
   }, true);
 
   body.addEventListener('input', (e) => {
@@ -638,6 +674,8 @@ export function createPanel(app) {
     checkVariant(inp.dataset.varInput, inp.value);
   });
   body.addEventListener('click', (e) => {
+    const kgBtn = e.target.closest?.('[data-jump-kg]');
+    if (kgBtn) { app.openQuestionKnowledge?.(kgBtn.dataset.jumpKg); return; }
     const genBtn = e.target.closest?.('[data-var-gen]');
     if (genBtn) { generateVariant(genBtn.dataset.varGen); return; }
     const choiceBtn = e.target.closest?.('[data-var-choice]');
@@ -658,6 +696,23 @@ export function createPanel(app) {
     const solBtn = e.target.closest?.('[data-var-sol]');
     if (solBtn) { toggleVariantSolution(solBtn.dataset.varSol); }
   });
+
+  async function focusVariantForQuestion(uid) {
+    const q = S.d.questions?.[uid];
+    if (!q) return null;
+    const existing = variantsForQuestion(uid, q);
+    let created = null;
+    if (!existing.length) {
+      created = await generateVariant(uid);
+    } else {
+      render();
+    }
+    setTimeout(() => {
+      const blk = body.querySelector?.('#varBlk');
+      blk?.scrollIntoView?.({ block: 'center', behavior: RM ? 'auto' : 'smooth' });
+    }, 30);
+    return created || existing[0] || null;
+  }
 
   const receiptModal = $('#receiptModal');
   $('#btnReceiptClose')?.addEventListener('click', closeReceiptModal);
@@ -699,6 +754,7 @@ export function createPanel(app) {
     chatAdded,
     composer,
     generateVariant,
+    focusVariantForQuestion,
     printVariant,
     checkVariant,
     toggleVariantSolution,

@@ -251,6 +251,10 @@ def create_app(settings=None):
         state = await app.state.engine.companion.trigger_phone_alert(source="manual")
         return {"ok": True, **state, "companion": state}
 
+    @app.post("/api/questions/clear")
+    async def clear_recognized_questions():
+        return await app.state.engine.clear_recognized_questions()
+
     @app.get("/api/knowledge/overview")
     async def knowledge_overview():
         app.state.session.data["companion"] = app.state.engine.companion.state_payload()
@@ -758,6 +762,8 @@ def create_app(settings=None):
             await session.emit(session.snapshot())
         elif typ == "session.grade_current":
             await engine.grade_current()
+        elif typ == "session.clear_questions":
+            await engine.clear_recognized_questions()
         elif typ == "session.reset":
             await engine.close()
             await voice.interrupt("reset")

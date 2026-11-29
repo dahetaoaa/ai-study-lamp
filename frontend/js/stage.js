@@ -1,9 +1,10 @@
 // 中栏：实时 MJPEG 与定格抓拍图切换；定格图上用 <svg viewBox="0 0 W H"> 按抓拍原图像素坐标画批改层。
 // 图片与 SVG 放在同一个 W×H 像素的 .sheet 容器里，整体用 transform 缩放平移（聚光灯缩放），因此任何缩放下都严格对齐。
 
-import { S, viewStatus } from './store.js';
+import { S, viewStatus, variantsForQuestion } from './store.js';
 import { $, esc, clamp, rel, plain, subjectName } from './util.js';
 import { focusGeometry, markQuad, quadSize, quadProjector, projectPath, ellipsePoints, checkPoints, validQuad, pathOf } from './overlay-geometry.js';
+import { resolveQuestionKnowledge } from './knowledge-link.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const deg = (r) => (r * 180) / Math.PI;
@@ -96,10 +97,12 @@ function detSVG(cap, g) {
 
 export function createStage(app) {
   const cam = $('#cam'), live = $('#live'), sheet = $('#sheet'), still = $('#still'), ovl = $('#ovl');
-  const camMsg = $('#camMsg'), badge = $('#camBadge'), badgeT = $('#camBadgeT');
+  const camMsg = $('#camMsg'), badge = $('#camBadge'), badgeT = $('#camBadgeT'), kpPop = $('#stageKpPop');
   const cap = $('#cap'), capT = $('#capT'), capWho = $('#capWho');
   const liveDot = $('#liveDot'), camTitle = $('#camTitle'), btnView = $('#btnView'), btnGrade = $('#btnGrade'), btnCapture = $('#btnCapture');
   const stab = $('#stab'), stabT = $('#stabT');
+  const dismissedPopUids = new Set();
+  let lastSheetTf = { tx: 0, ty: 0, s: 1 };
 
   ovl.innerHTML = '';
   const gHits = document.createElementNS(NS, 'g');
@@ -157,8 +160,25 @@ export function createStage(app) {
       } else reframe(false);
     } else {
       shownCap = null;
+      if (kpPop) kpPop.hidden = true;
     }
     status();
+  }
+
+  function wrongAnchorSVG(q, g) {
+    if (viewStatus(q) !== 'wrong') return '';
+    const box = markQuad(q, g.s);
+    if (!box) return '';
+    const project = quadProjector(box);
+    if (!project) return '';
+    const anchor = project([1.08, 0.5]);
+    const h = clamp(g.s * 0.44, 18, 34);
+    const w = h * 3.85;
+    const fs = h * 0.52;
+    return `<g class="kp-anchor-svg" data-kp-uid="${esc(q.question_uid)}">` +
+      `<rect x="${f1(anchor[0])}" y="${f1(anchor[1] - h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(h * 0.22)}"/>` +
+      `<text x="${f1(anchor[0] + w / 2)}" y="${f1(anchor[1])}" font-size="${f1(fs)}" dominant-baseline="central" text-anchor="middle">知识点·练一题</text>` +
+      `</g>`;
   }
 
   function drawOverlay(c) {
@@ -169,6 +189,7 @@ export function createStage(app) {
       const anim = S.ui.animate.has(q.question_uid);
       marks += errorSVG(q, g, anim) + markSVG(q, g, anim);
       if (q.quad) hits += `<polygon class="hit" data-uid="${esc(q.question_uid)}" points="${ptsStr(q.quad)}"><title>${esc('第' + q.no + '题')}</title></polygon>`;
+      if (viewStatus(q) === 'wrong') hits += wrongAnchorSVG(q, g);
     }
     qs.forEach((q) => S.ui.animate.delete(q.question_uid));
     gMarks.innerHTML = marks;
@@ -191,6 +212,76 @@ export function createStage(app) {
     }
   }
 
+  function renderKpPop(c) {
+    if (!kpPop) return;
+    if (!c) { kpPop.hidden = true; return; }
+    const qs = (c.question_uids || []).map((u) => S.d.questions[u]).filter(Boolean);
+    const sel = S.d.questions[S.d.selected_question_uid];
+    let targetQ = null;
+    if (sel && sel.capture_id === c.capture_id) {
+      if (viewStatus(sel) === 'wrong' && !dismissedPopUids.has(sel.question_uid)) targetQ = sel;
+    } else {
+      targetQ = qs.find((q) => viewStatus(q) === 'wrong' && !dismissedPopUids.has(q.question_uid)) || null;
+    }
+    if (!targetQ) {
+      kpPop.hidden = true;
+      return;
+    }
+
+    const kp = resolveQuestionKnowledge(targetQ, c);
+    const vars = variantsForQuestion(targetQ.question_uid, targetQ);
+    const errTxt = targetQ.error_note ? `错因：${plain(targetQ.error_note)}` : '';
+    const kpTxt = kp.keyPoints?.[0] || '';
+
+    kpPop.innerHTML = `
+      <div class="skp-head">
+        <span class="skp-badge">第 ${esc(targetQ.no)} 题答错 · 对应知识点</span>
+        <button type="button" class="skp-close" data-pop-close="${esc(targetQ.question_uid)}" aria-label="收起提示">×</button>
+      </div>
+      <button type="button" class="skp-node-link" data-pop-graph="${esc(targetQ.question_uid)}" title="点击在知识图谱中展开该节点">
+        <span class="skp-macro">${esc(kp.macroTitle)}</span>
+        <span class="skp-sep">›</span>
+        <strong class="skp-sec">${esc(kp.sectionTitle)}</strong>
+      </button>
+      ${(errTxt || kpTxt) ? `<p class="skp-tip">${esc([errTxt, kpTxt].filter(Boolean).join(' ｜ '))}</p>` : ''}
+      <div class="skp-actions">
+        <button type="button" class="skp-btn primary" data-pop-practice="${esc(targetQ.question_uid)}">${vars.length ? `查看已生成变式 (${vars.length})` : '举一反三再练一道'}</button>
+        <button type="button" class="skp-btn" data-pop-graph="${esc(targetQ.question_uid)}">打开知识图谱 →</button>
+      </div>
+    `;
+    kpPop.hidden = false;
+
+    const cw = cam.clientWidth || 720, ch = cam.clientHeight || 540;
+    const g = pageGeo(c);
+    const sr = spotRect(targetQ, g);
+    const { tx, ty, s } = lastSheetTf;
+    const popW = Math.min(316, cw - 24);
+    const popH = kpPop.offsetHeight || 148;
+    let left = cw - popW - 14;
+    let top = 14;
+    if (sr && sr.box) {
+      const qLeft = tx + sr.box.x * s;
+      const qRight = tx + (sr.box.x + sr.box.w) * s;
+      const qTop = ty + sr.box.y * s;
+      const qBottom = ty + (sr.box.y + sr.box.h) * s;
+      if (cw - qRight >= popW + 20) {
+        left = qRight + 12;
+        top = clamp(qTop, 12, Math.max(12, ch - popH - 12));
+      } else if (qLeft >= popW + 20) {
+        left = qLeft - popW - 12;
+        top = clamp(qTop, 12, Math.max(12, ch - popH - 12));
+      } else if (ch - qBottom >= popH + 18) {
+        left = clamp(qRight - popW, 12, Math.max(12, cw - popW - 12));
+        top = qBottom + 10;
+      } else {
+        left = clamp(qRight - popW, 12, Math.max(12, cw - popW - 12));
+        top = clamp(qTop - popH - 10, 12, Math.max(12, ch - popH - 12));
+      }
+    }
+    kpPop.style.left = `${Math.round(left)}px`;
+    kpPop.style.top = `${Math.round(top)}px`;
+  }
+
   function reframe(instant) {
     const c = viewed();
     if (!c) return;
@@ -204,27 +295,29 @@ export function createStage(app) {
     if (sr) {
       const m = g.s * 0.5;
       r = { x: sr.box.x - m, y: sr.box.y - m, w: sr.box.w + 2 * m, h: sr.box.h + 2 * m };
-      o = { fill: 0.9, fillY: 0.62, max: 2.6 };
+      o = { fill: 0.86, fillY: 0.58, max: 2.5 };
     } else if (c.page_quad && c.page_quad.length === 4) {
       const xs = c.page_quad.map((p) => clamp(p[0], 0, W)), ys = c.page_quad.map((p) => clamp(p[1], 0, H));
       const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
       r = { x: x0 - 24, y: y0 - 24, w: x1 - x0 + 48, h: y1 - y0 + 48 };
-      o = { fill: 0.98, fillY: 0.98, max: 3 };
+      o = { fill: 0.96, fillY: 0.96, max: 3 };
     } else {
       r = { x: 0, y: 0, w: W, h: H };
       o = { fill: 1, fillY: 1, max: 1 };
     }
     let s = Math.min((cw * o.fill) / r.w, (ch * o.fillY) / r.h);
     s = Math.min(s, o.max);
-    s = Math.max(s, Math.min(cw / W, ch / H)); // 不小于整图 contain
+    s = Math.max(s, Math.min(cw / W, ch / H));
     const fit = (box, img, center) => (img * s > box ? clamp(box / 2 - center * s, box - img * s, 0) : (box - img * s) / 2);
     const tx = fit(cw, W, r.x + r.w / 2), ty = fit(ch, H, r.y + r.h / 2);
+    lastSheetTf = { tx, ty, s };
     if (instant) sheet.classList.add('nt');
     sheet.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${s.toFixed(5)})`;
     if (instant) {
       void sheet.offsetWidth;
       setTimeout(() => sheet.classList.remove('nt'), 30);
     }
+    renderKpPop(c);
   }
 
   function status() {
@@ -261,6 +354,9 @@ export function createStage(app) {
     let b = '';
     if (!c && settling) b = '保持纸张静止 · ' + Math.round((cs.progress || 0) * 100) + '%';
     else if (!c && fresh && (cs.reason === 'hand_present' || cs.hand_present)) b = '检测到手部遮挡，移开手掌后自动拍照';
+    else if (!c && fresh && cs.reason === 'incomplete_page') b = '试卷未完全入镜，请放正纸张';
+    else if (!c && fresh && cs.reason === 'blurry') b = '画面偏模糊，请放平纸张或调整光线';
+    else if (!c && fresh && cs.reason === 'low_content') b = '未检测到清晰文字，请放好试卷';
     else if (!c && fresh && cs.stability === 'captured') b = '已抓拍，正在识别…';
     else if (!c && S.mock) b = '回放模式 · 模拟相机画面';
     badge.hidden = !b;
@@ -296,11 +392,37 @@ export function createStage(app) {
 
   // 交互
   ovl.addEventListener('click', (e) => {
+    const kpSvg = e.target.closest && e.target.closest('[data-kp-uid]');
+    if (kpSvg) {
+      const uid = kpSvg.dataset.kpUid;
+      dismissedPopUids.delete(uid);
+      app.select(uid);
+      e.stopPropagation();
+      return;
+    }
     const hit = e.target.closest && e.target.closest('.hit');
     if (hit) {
       const uid = hit.dataset.uid;
+      if (S.d.selected_question_uid !== uid) dismissedPopUids.delete(uid);
       app.select(S.d.selected_question_uid === uid ? null : uid);
       e.stopPropagation();
+    }
+  });
+  kpPop?.addEventListener('click', (e) => {
+    const closeBtn = e.target.closest?.('[data-pop-close]');
+    if (closeBtn) {
+      dismissedPopUids.add(closeBtn.dataset.popClose);
+      kpPop.hidden = true;
+      return;
+    }
+    const pracBtn = e.target.closest?.('[data-pop-practice]');
+    if (pracBtn) {
+      app.practiceWrongQuestion?.(pracBtn.dataset.popPractice);
+      return;
+    }
+    const graphBtn = e.target.closest?.('[data-pop-graph]');
+    if (graphBtn) {
+      app.openQuestionKnowledge?.(graphBtn.dataset.popGraph);
     }
   });
   sheet.addEventListener('click', (e) => {

@@ -28,10 +28,14 @@ const CAM_REASON_TEXT = {
   no_camera: '未检测到本地摄像头 · 可点击“上传笔记”导入图片检查',
   camera_stalled: '摄像头画面暂未刷新，请检查设备连接',
   no_paper: '请将笔记本平铺在台灯下，放稳后自动拍照检查',
+  waiting_paper: '请将笔记本平铺在台灯下，放稳后自动拍照检查',
   hand_present: '检测到手部在纸面上，请移开手后自动抓拍',
   moving: '纸张移动中，请保持笔记静止…',
   settling: '画面稳定中，即将自动拍照…',
   blurry: '画面略模糊，请保持纸面平整清晰',
+  incomplete_page: '笔记本未完全入镜，请放正纸张',
+  low_content: '未检测到清晰笔记内容，请调整纸张位置',
+  scene_changed: '检测到翻页，请放稳后自动抓拍…',
   ready: '已放稳，正在触发自动抓拍…',
   locked: '已锁定当前页 · 翻页或补充笔记后会自动重新抓拍',
   duplicate: '与已检查页面一致，已直接复用结果',
@@ -302,14 +306,6 @@ export function createNotesView(app) {
         </div>`
       : '';
 
-    const ocrBody = !note
-      ? '<p class="muted">抓拍笔记后，这里会实时显示 OCR 提取出的笔记正文。</p>'
-      : note.status === 'ocr'
-        ? '<p class="muted">正在调用 OCR 提取笔记正文…</p>'
-        : note.ocr_text
-          ? `<pre class="notes-ocr-pre">${esc(note.ocr_text)}</pre>`
-          : '<p class="muted">未提取到有效文字，请保持画面清晰后重试。</p>';
-
     body.innerHTML = `
       <div class="notes-ws">
         <div class="notes-bar">
@@ -339,13 +335,6 @@ export function createNotesView(app) {
               </div>
             </div>
             ${historyHTML}
-            <div class="notes-blk">
-              <div class="notes-blk-h">
-                <span>OCR 提取正文</span>
-                <span class="muted">${esc(note?.ocr_source || 'PaddleOCR-VL / VLM')}</span>
-              </div>
-              <div class="notes-ocr-body">${ocrBody}</div>
-            </div>
           </div>
 
           <div class="notes-col-right">

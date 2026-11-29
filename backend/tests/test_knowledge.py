@@ -27,6 +27,20 @@ def test_knowledge_graphs_completeness():
     assert len(en["grammar_clusters"]) >= 8
     assert 1400 <= en["stats"]["vocab_total"] <= 1800
 
+    # 网状大节点 + 二级小节拆解完整性校验
+    math_mg = math["macro_graph"]
+    assert len(math_mg["nodes"]) == 14
+    assert len(math_mg["edges"]) >= 20
+    assert math_mg["current_macro_id"] == "mn_quad_eq"
+    assert sum(len(n["children"]) for n in math_mg["nodes"]) == math["stats"]["total_nodes"]
+
+    en_mg = en["macro_graph"]
+    assert len(en_mg["nodes"]) == 10
+    assert len(en_mg["edges"]) >= 14
+    assert en_mg["current_macro_id"] == "gc_passive"
+    en_covered = {c["key"] for n in en_mg["nodes"] for c in n["children"]}
+    assert len(en_covered) == en["stats"]["total_nodes"]
+
 
 def test_knowledge_api_and_live_session_fusion(tmp_path):
     load_base_graphs.cache_clear()

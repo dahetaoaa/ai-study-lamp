@@ -11,7 +11,8 @@ const { createSidebar, hwCategoryGroups } = await import('../frontend/js/sidebar
 const { createNotesView } = await import('../frontend/js/notes.js');
 const { createVocabView } = await import('../frontend/js/vocab.js');
 const { createMistakesView, extractChoiceLetter, isChoiceMistake } = await import('../frontend/js/mistakes.js');
-const { renderCompanionDom } = await import('../frontend/js/home.js');
+const { renderCompanionDom, createHomeAndGraph } = await import('../frontend/js/home.js');
+const { resolveQuestionKnowledge } = await import('../frontend/js/knowledge-link.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
@@ -132,7 +133,7 @@ assert(latestEvaluatedNote()?.score === 86, 'Latest evaluated note score tracked
 const notesView = createNotesView({ liveSrc: 'api/camera/stream', send() {}, toast() {} });
 notesView.setActive(true);
 const notesHtml = element('#vfBody').innerHTML;
-assert(notesHtml.includes('21.2.3 因式分解法') && notesHtml.includes('86') && notesHtml.includes('标准五要素课堂笔记模板'), 'Notes view renders OCR text, score and preset template');
+assert(notesHtml.includes('86') && notesHtml.includes('标准五要素课堂笔记模板') && !notesHtml.includes('OCR 提取正文'), 'Notes view renders score and preset template with full-height camera (no OCR box)');
 notesView.setActive(false);
 
 // 单词背诵闯关状态与渲染回归测试
@@ -406,4 +407,22 @@ globalThis.fetch = () => { throw new Error('Mock must not fetch'); };
 assert(await asyncMistakes.deleteMistake('mk_async') && S.d.mistakes_review.items.length === 0, 'Mock delete never changes live server data');
 S.mock = false;
 globalThis.fetch = undefined;
+
+// 06 错题关联知识点解析 + 三版网状知识图谱样式切换回归测试
+const kpMath = resolveQuestionKnowledge({ tag: '直接开平方法解一元二次方程', stem: 'x²-1=0' }, { subject: 'math' });
+assert(kpMath.macroId === 'mn_quad_eq' && kpMath.nodeKey === '21.2.1' && kpMath.keyPoints.length >= 1, 'Math wrong question maps to macro hub, section, and key points');
+const kpEn = resolveQuestionKnowledge({ tag: '一般现在时的被动语态', stem: 'made of glass' }, { subject: 'en' });
+assert(kpEn.macroId === 'gc_passive' && kpEn.nodeKey === 'en_9_u5', 'English wrong question maps to passive voice hub and unit');
+
+globalThis.location = { hash: '#math/net' };
+globalThis.history = { replaceState() {} };
+globalThis.requestAnimationFrame = (fn) => fn();
+const homeCtrl = createHomeAndGraph({ onRouteChange() {} });
+await homeCtrl.navigate('math', { style: 'net', macroId: 'mn_quad_eq', nodeKey: '21.2.3', fromQuestionUid: 'vq_1', fromQuestionNo: '1' });
+assert(element('#kgCanvas').innerHTML.includes('样式一 · 星网拓扑') && element('#kgCanvas').innerHTML.includes('21.2.3') && element('#kgReturnHw').hidden === false, 'Style 1 net renders constellation mesh, expanded satellites, and return-to-homework button');
+homeCtrl.setStyle('lane');
+assert(element('#kgCanvas').innerHTML.includes('样式二 · 脉络泳道') && element('#kgCanvas').innerHTML.includes('数与代数') && element('#kgCanvas').innerHTML.includes('因式分解法'), 'Style 2 lane renders domain swimlanes and inline decomposition drawer');
+homeCtrl.setStyle('radial');
+assert(element('#kgCanvas').innerHTML.includes('样式三 · 聚焦脑图') && element('#kgCanvas').innerHTML.includes('三级细化知识点'), 'Style 3 radial renders hub-and-spoke mindmap with 3-tier leaf points');
+
 report(`Frontend modules loaded; ${checks} state and rendering regression checks passed.`);

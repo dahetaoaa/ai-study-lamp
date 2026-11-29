@@ -145,7 +145,7 @@ button.grp-h:hover{color:var(--fg2)}
 .row.st-listen{cursor:default}
 .row.fresh{animation:rise .3s ease-out}
 .empty{padding:28px 12px; color:var(--muted); font-size:.88rem; line-height:1.7}
-.side-foot{flex:none; border-top:1px solid var(--line); padding:12px 20px 14px; display:flex; flex-direction:column; gap:3px; font-size:.82rem; color:var(--muted)}
+.side-foot{flex:none; padding:10px 20px 14px; display:flex; flex-direction:column; gap:3px; font-size:.82rem; color:var(--muted)}
 .side-foot b{color:var(--fg); font-weight:600; font-variant-numeric:tabular-nums}
 .proto{font-size:.74rem; color:var(--faint)}
 
@@ -167,7 +167,7 @@ button.grp-h:hover{color:var(--fg2)}
 
 /* ---------- middle: camera ---------- */
 .main{display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg)}
-.bar{height:56px; flex:none; display:flex; align-items:center; gap:10px; padding:0 24px; border-bottom:1px solid var(--line); min-width:0}
+.bar{height:48px; flex:none; display:flex; align-items:center; gap:10px; padding:4px 24px 0; min-width:0}
 .live-dot{width:8px; height:8px; border-radius:50%; background:var(--red); animation:pulse 2.4s ease-in-out infinite; flex:none}
 .live-dot.still{background:var(--faint); animation:none}
 .bar .ttl{font-weight:600; font-size:.98rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
@@ -176,7 +176,7 @@ button.grp-h:hover{color:var(--fg2)}
 .tc{font-variant-numeric:tabular-nums; font-size:.9rem; color:var(--fg2)}
 .stab{display:inline-flex; align-items:center; gap:6px; font-size:.78rem; color:var(--muted); white-space:nowrap}
 .stab .ring{--p:0; width:14px; height:14px; border-radius:50%; background:conic-gradient(var(--fg) calc(var(--p)*1turn), var(--line2) 0)}
-.stage{flex:1; min-height:0; display:flex; padding:18px 24px 24px}
+.stage{flex:1; min-height:0; display:flex; padding:6px 24px 22px}
 .cam{position:relative; flex:1; min-width:0; border-radius:16px; overflow:hidden; background:#16120E; isolation:isolate; user-select:none; -webkit-user-select:none}
 .live{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; display:block}
 .sheet{position:absolute; left:0; top:0; transform-origin:0 0; transition:transform .6s cubic-bezier(.25,.7,.2,1); will-change:transform}
@@ -252,7 +252,7 @@ button.grp-h:hover{color:var(--fg2)}
 
 /* ---------- right panel ---------- */
 .panel{border-left:1px solid var(--line); display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg)}
-.p-head{height:56px; flex:none; display:flex; align-items:center; gap:8px; padding:0 14px 0 12px; border-bottom:1px solid var(--line); min-width:0}
+.p-head{height:52px; flex:none; display:flex; align-items:center; gap:8px; padding:0 14px 0 12px; min-width:0}
 .av{width:22px; height:22px; border-radius:50%; background:var(--fg); color:var(--bg); display:grid; place-items:center; flex:none}
 .av svg{width:13px; height:13px}
 .p-title{font-weight:600; font-size:1.06rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -296,7 +296,7 @@ mark.lc{background:var(--hl); color:inherit; border-radius:3px; padding:0 3px}
 .kv dd s{color:var(--fg2); text-decoration-color:var(--red); text-decoration-thickness:1.5px}
 
 /* Temporary sample capture controls; independent of the still/live toolbar. */
-.capture-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:.78rem;color:var(--muted)}
+.capture-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:4px 24px 8px;font-size:.78rem;color:var(--muted)}
 .capture-tools .recording-active{color:var(--red);border-color:var(--red)}
 .recordings-panel{padding:8px 16px;border-bottom:1px solid var(--line);font-size:.8rem;background:var(--side);max-height:230px;overflow:auto}
 .recordings-panel summary{cursor:pointer}.recordings-panel p{margin:8px 0}.recordings-panel input{max-width:200px;padding:3px 6px}

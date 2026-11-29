@@ -12,6 +12,7 @@ import { createHomeAndGraph } from './home.js';
 import { createNotesView } from './notes.js';
 import { createVocabView } from './vocab.js';
 import { createMistakesView } from './mistakes.js';
+import { resolveQuestionKnowledge } from './knowledge-link.js';
 
 const params = new URLSearchParams(location.search);
 S.mock = params.get('mock') === '1';
@@ -122,6 +123,77 @@ const app = {
   },
   onMistakesChanged() {
     home.onSessionUpdated('mistakes.updated');
+  },
+  openQuestionKnowledge(uid) {
+    const q = uid && S.d.questions?.[uid];
+    if (!q) return;
+    const cap = S.d.captures?.[q.capture_id] || {};
+    const kp = resolveQuestionKnowledge(q, cap);
+    home.navigate(kp.subject, {
+      macroId: kp.macroId,
+      nodeKey: kp.nodeKey,
+      fromQuestionUid: q.question_uid,
+      fromQuestionNo: q.no,
+      openInspector: true,
+    });
+  },
+  async practiceWrongQuestion(uid) {
+    const q = uid && S.d.questions?.[uid];
+    if (!q) return;
+    if (S.d.selected_question_uid !== uid) {
+      app.select(uid);
+    }
+    if (NARROW.matches) goPane('panel');
+    await panel.focusVariantForQuestion(uid);
+  },
+  async clearQuestions() {
+    const qCount = Object.keys(S.d.questions || {}).length;
+    const cCount = Object.keys(S.d.captures || {}).length;
+    if (!qCount && !cCount) return;
+
+    const applyLocalClear = () => {
+      const removedUids = new Set(Object.keys(S.d.questions || {}));
+      S.d.captures = {};
+      S.d.questions = {};
+      S.d.active_capture_id = null;
+      S.d.selected_question_uid = null;
+      S.d.threads = { all: [...(S.d.threads?.all || [])] };
+      if (S.d.variants && removedUids.size) {
+        const nextVariants = {};
+        for (const [vid, v] of Object.entries(S.d.variants)) {
+          if (!removedUids.has(v?.source_question_uid)) nextVariants[vid] = v;
+        }
+        S.d.variants = nextVariants;
+      }
+      resetQuestionUiState();
+      renderAll();
+      home.onSessionUpdated('session.snapshot');
+    };
+
+    if (S.mock) {
+      applyLocalClear();
+      toast(qCount ? `已清空 ${qCount} 道已识别题目` : '已清空已识别题目');
+      return;
+    }
+
+    try {
+      const r = await fetch('api/questions/clear', { method: 'POST' });
+      if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        const n = Number(data.cleared_questions ?? qCount);
+        applyLocalClear();
+        toast(n ? `已清空 ${n} 道已识别题目` : '已清空已识别题目');
+        return;
+      }
+    } catch {
+      /* 网络抖动时回退 WS 控制帧 */
+    }
+    if (transport.send({ type: 'session.clear_questions' })) {
+      applyLocalClear();
+      toast(qCount ? `已清空 ${qCount} 道已识别题目` : '已清空已识别题目');
+    } else {
+      toast('与台灯的连接已断开，清空失败', 'alert');
+    }
   },
   onRouteChange(route, wbTab) {
     panel.closeReceiptModal();
@@ -258,6 +330,20 @@ function setConn(state) {
   panel.composer();
 }
 
+/* ---------- 题目 UI 状态清理 ---------- */
+function resetQuestionUiState() {
+  S.ui.view = null;
+  S.ui.det = null;
+  S.ui.failed.clear();
+  S.ui.explainDone.clear();
+  S.ui.explainAt.clear();
+  S.ui.animate.clear();
+  S.ui.fresh.clear();
+  S.ui.unmatched.clear();
+  S.ui.pending = S.ui.pending.filter((p) => p.key === 'all');
+  panel.closeReceiptModal();
+}
+
 /* ---------- 服务端事件 ---------- */
 function handleEvent(ev) {
   const t = ev.type;
@@ -273,6 +359,9 @@ function handleEvent(ev) {
       S.d = ev;
       S.d.threads = S.d.threads || { all: [] };
       S.gotSnapshot = true;
+      if (!Object.keys(S.d.questions || {}).length && !Object.keys(S.d.captures || {}).length) {
+        resetQuestionUiState();
+      }
       // 去掉已落库的乐观消息
       const ids = new Set(Object.values(S.d.threads).flat().map((m) => m.client_msg_id).filter(Boolean));
       S.ui.pending = S.ui.pending.filter((p) => !ids.has(p.client_msg_id));
@@ -368,6 +457,7 @@ function handleEvent(ev) {
       ev.questions.forEach((x) => S.ui.fresh.add(x.question_uid));
       if (S.ui.view === ev.capture_id) S.ui.det = ev.capture_id;
       renderAll();
+      home.onSessionUpdated(t);
       return;
     case 'page.unmatched':
       S.ui.unmatched.set(ev.capture_id, ev.reason);

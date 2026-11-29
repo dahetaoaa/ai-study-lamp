@@ -330,7 +330,12 @@ export function createSidebar(app) {
     const pend = e.target?.closest?.('button.cap-pending');
     if (pend) app.setView(pend.dataset.cap, { fromList: true });
   });
-  $$('.nav button').forEach((b) => b.addEventListener('click', () => { S.ui.nav = b.dataset.view; render(); }));
+  $$('.nav button').forEach((b) => b.addEventListener('click', () => {
+    S.ui.nav = b.dataset.view;
+    const m = $('#sideViewMenu');
+    if (m) m.open = false;
+    render();
+  }));
 
   return { render, scrollToCapture, expandForQuestion };
 }

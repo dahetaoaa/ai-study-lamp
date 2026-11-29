@@ -45,19 +45,24 @@ class AutoDetector:
                 state["reason"] = "ready"
                 return state, candidate, match
             reason = "incomplete_page"
-        elif (
-            (self.allow_freeform or skip_template)
-            and state.get("paper_ratio", 0) >= 0.22
-            and state.get("sharpness", 0) >= max(120.0, self.stability.config.min_sharpness)
-        ):
-            edge_ratio = state.get("edge_ratio")
-            if edge_ratio is None:
-                edge_ratio = _center_edge_ratio(candidate)
-                state["edge_ratio"] = round(edge_ratio, 4)
-            if edge_ratio >= 0.006:
-                # 未命中预设模板但纸面完整、清晰且具备真实印刷/手写边缘密度：放行进入整页 OCR 管线。
-                state.update(reason="ready", mode="notes" if skip_template else "freeform")
-                return state, candidate, None
+        elif self.allow_freeform or skip_template:
+            paper_ratio = float(state.get("paper_ratio", 0.0))
+            sharpness = float(state.get("sharpness", 0.0))
+            min_sharp = max(160.0, self.stability.config.min_sharpness)
+            if paper_ratio < 0.30:
+                reason = "incomplete_page"
+            elif sharpness < min_sharp:
+                reason = "blurry"
+            else:
+                edge_ratio = state.get("edge_ratio")
+                if edge_ratio is None:
+                    edge_ratio = _center_edge_ratio(candidate)
+                    state["edge_ratio"] = round(edge_ratio, 4)
+                if edge_ratio >= 0.018:
+                    # 未命中预设模板但纸面完整、清晰且具备真实印刷/手写边缘密度：放行进入整页 OCR 管线。
+                    state.update(reason="ready", mode="notes" if skip_template else "freeform")
+                    return state, candidate, None
+                reason = "low_content"
         self.stability.reject(reason, now)
         state.update(stability="rejected", reason=reason)
         return state, None, None

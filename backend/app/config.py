@@ -65,10 +65,12 @@ class Settings(BaseSettings):
     tts_voxcpm_cfg: float = Field(default=2.0, ge=1.0, le=5.0)
     auto_capture: bool = True
     auto_grade: bool = True
-    auto_stable_seconds: float = Field(default=0.50, ge=0.2, le=3)
-    auto_fast_stable_seconds: float = Field(default=0.32, ge=0.15, le=2)
-    auto_change_ratio: float = Field(default=0.045, ge=0.005, le=0.5)
+    auto_stable_seconds: float = Field(default=1.00, ge=0.2, le=5.0)
+    auto_fast_stable_seconds: float = Field(default=0.80, ge=0.15, le=5.0)
+    auto_change_ratio: float = Field(default=0.065, ge=0.005, le=0.5)
     auto_min_sharpness: float = Field(default=25, ge=1, le=500)
+    auto_rearm_seconds: float = Field(default=0.30, ge=0.1, le=2.0)
+    auto_hand_clear_seconds: float = Field(default=0.20, ge=0.0, le=2.0)
     recording_enabled: bool = False
     recordings_dir: Path = ROOT / "data/capture_recordings"
     recording_fps: int = Field(default=15, ge=5, le=30)

@@ -8,15 +8,21 @@ import numpy as np
 
 @dataclass(frozen=True)
 class DetectionConfig:
-    version: str = "placement-v2"
-    stable_seconds: float = 0.50
-    fast_stable_seconds: float = 0.32
-    fast_motion_threshold: float = 0.85
-    motion_threshold: float = 2.5
-    change_ratio: float = 0.045
-    change_delta: float = 18.0
+    version: str = "placement-v3"
+    stable_seconds: float = 1.00
+    fast_stable_seconds: float = 0.80
+    fast_motion_threshold: float = 0.45
+    motion_threshold: float = 1.60
+    motion_pixel_ratio: float = 0.015
+    trigger_motion_threshold: float = 0.80
+    settle_drift_delta: float = 12.0
+    settle_drift_ratio: float = 0.035
+    settle_paper_drift: float = 0.06
+    change_ratio: float = 0.065
+    change_delta: float = 20.0
     min_sharpness: float = 25.0
-    rearm_seconds: float = 0.18
+    rearm_seconds: float = 0.30
+    hand_clear_seconds: float = 0.20
     retry_seconds: float = 2.0
 
     @classmethod
@@ -26,6 +32,8 @@ class DetectionConfig:
             fast_stable_seconds=min(settings.auto_stable_seconds, settings.auto_fast_stable_seconds),
             change_ratio=settings.auto_change_ratio,
             min_sharpness=settings.auto_min_sharpness,
+            rearm_seconds=getattr(settings, "auto_rearm_seconds", cls.rearm_seconds),
+            hand_clear_seconds=getattr(settings, "auto_hand_clear_seconds", cls.hand_clear_seconds),
         )
 
 
@@ -104,7 +112,7 @@ def _analyze_paper_and_hand(small, gray):
         cb = ycrcb[:, :, 2]
         # 避开暖色灯光下白纸自身的低饱和度偏暖区域（Cr~132, S~35）
         skin = (cr >= 137) & (cr <= 175) & (cb >= 77) & (cb <= 125) & (s_ch >= 60) & (v_ch >= 50)
-        min_hand_area = max(140, int(gray.size * 0.0025))
+        min_hand_area = max(220, int(gray.size * 0.0045))
         if int(np.count_nonzero(skin)) >= min_hand_area:
             pm = (lbls_p == best_lbl).astype(np.uint8)
             cnts, _ = cv2.findContours(pm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -119,16 +127,12 @@ def _analyze_paper_and_hand(small, gray):
                 else 0.0
             )
             # 若纸外桌面本身大面积呈暖木色（>35%），仅统计压入纸面凸包内部的手部肤色连通域；
-            # 否则在纸面外接框（+4px）内统计，并按连通域饱和度中位数过滤高饱和橙黄背景物件（如橙色椅背 p50_S>195）。
+            # 否则沿纸面凸包外扩约 4px（避免旋转试卷外接矩形纳入四角桌面杂物），并按饱和度中位数过滤高饱和背景物件。
             if desk_skin_ratio > 0.35:
                 cand_skin = skin & (hull_mask > 0)
             else:
-                px, py, pw, ph = stats_p[best_lbl, :4]
-                x0, y0 = max(0, int(px) - 4), max(0, int(py) - 4)
-                x1, y1 = min(gray.shape[1], int(px + pw) + 4), min(gray.shape[0], int(py + ph) + 4)
-                in_box = np.zeros_like(pm, dtype=bool)
-                in_box[y0:y1, x0:x1] = True
-                cand_skin = skin & in_box
+                k_near = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+                cand_skin = skin & (cv2.dilate(hull_mask, k_near) > 0)
             n_s, lbl_s, st_s, _ = cv2.connectedComponentsWithStats(cand_skin.astype(np.uint8))
             for idx_s in range(1, n_s):
                 if int(st_s[idx_s, cv2.CC_STAT_AREA]) < min_hand_area:
@@ -154,27 +158,58 @@ class Stability:
         self.fast_settling_at = None
         self.settle_reference = None
         self._settle_blur = None
+        self.settle_paper_ratio = None
         self.moving_at = None
         self.absent_at = None
+        self._hand_active = False
+        self._hand_on_streak = 0
+        self._hand_clear_at = None
         self.force_cycle = False
         self.retry_at = 0.0
         self.blocked_reason = ""
-        self.frames = deque(maxlen=3)
+        self.frames = deque(maxlen=5)
+
+    def _clear_settling(self):
+        self.settling_at = None
+        self.fast_settling_at = None
+        self.settle_reference = None
+        self._settle_blur = None
+        self.settle_paper_ratio = None
+        self.frames.clear()
+
+    def _update_hand_state(self, raw_hand: bool, motion: float, now: float) -> bool:
+        """手部状态时序防抖：单帧静态噪声不误触发，手离开后保留短暂回弹缓冲。"""
+        if raw_hand:
+            self._hand_on_streak += 1
+            self._hand_clear_at = None
+            if self._hand_active or self._hand_on_streak >= 2 or motion >= 0.6:
+                self._hand_active = True
+        else:
+            self._hand_on_streak = 0
+            if self._hand_active:
+                if self._hand_clear_at is None:
+                    self._hand_clear_at = now
+                if now - self._hand_clear_at >= self.config.hand_clear_seconds:
+                    self._hand_active = False
+                    self._hand_clear_at = None
+        return self._hand_active
 
     def lock(self, frame):
         self.reference = small_gray(frame)
         self._ref_blur = _blur3(self.reference)
         self.state = "locked"
-        self.settling_at = self.fast_settling_at = self.moving_at = self.absent_at = None
+        self._clear_settling()
+        self.moving_at = self.absent_at = None
+        self._hand_active = False
+        self._hand_on_streak = 0
+        self._hand_clear_at = None
         self.force_cycle = False
-        self.frames.clear()
 
     def reject(self, reason, now):
         self.state = "rejected"
         self.blocked_reason = reason
         self.retry_at = now + self.config.retry_seconds
-        self.settling_at = self.fast_settling_at = None
-        self.frames.clear()
+        self._clear_settling()
 
     def update(self, frame, now):
         c = self.config
@@ -183,6 +218,7 @@ class Stability:
         prev_blur = self._prev_blur if self._prev_blur is not None else (_blur3(self.previous) if self.previous is not None else None)
         diff = _blur_diff(gray_blur, prev_blur)
         motion = float(diff.mean()) if diff is not None else 100.0
+        moved_pixels = float((diff > 10.0).mean()) if diff is not None else 1.0
         raw_motion = float(cv2.absdiff(gray, self.previous).mean()) if self.previous is not None and gray.shape == self.previous.shape else 100.0
         self.previous = gray
         self._prev_blur = gray_blur
@@ -192,7 +228,8 @@ class Stability:
         h, w = gray.shape
         center = gray[h // 8: h * 7 // 8, w // 8: w * 7 // 8]
         sharpness = float(cv2.Laplacian(center, cv2.CV_64F).var())
-        paper_ratio, hand_present = _analyze_paper_and_hand(small, gray)
+        paper_ratio, raw_hand = _analyze_paper_and_hand(small, gray)
+        hand_present = self._update_hand_state(raw_hand, motion, now)
         paper = paper_ratio > 0.18
         textured = sharpness >= c.min_sharpness
         captured, progress, reason = None, 0.0, "waiting_paper"
@@ -216,15 +253,13 @@ class Stability:
             if departed or moved:
                 self.force_cycle = departed
                 self.state = "idle"
-                self.settling_at = self.fast_settling_at = None
-                self.frames.clear()
+                self._clear_settling()
                 reason = "scene_changed"
 
         if self.state not in ("locked", "rejected"):
             if not paper:
                 reason = "waiting_paper"
-                self.settling_at = self.fast_settling_at = None
-                self.frames.clear()
+                self._clear_settling()
                 self.state = "idle"
                 # 短暂离开后再出现相同试卷，也算新一次放置。
                 if self.reference is not None:
@@ -233,48 +268,57 @@ class Stability:
                         self.force_cycle = True
             elif hand_present:
                 reason = "hand_present"
-                self.settling_at = self.fast_settling_at = None
-                self.frames.clear()
+                self._clear_settling()
                 self.state = "idle"
-            elif motion >= c.motion_threshold:
+            elif motion >= c.motion_threshold or moved_pixels >= c.motion_pixel_ratio:
                 reason = "moving"
-                self.settling_at = self.fast_settling_at = None
-                self.frames.clear()
+                self._clear_settling()
                 self.state = "idle"
             elif not textured:
                 reason = "blurry"
-                self.settling_at = self.fast_settling_at = None
-                self.frames.clear()
+                self._clear_settling()
                 self.state = "idle"
             else:
                 if self.settling_at is None:
                     self.settling_at = now
                     self.settle_reference = gray
                     self._settle_blur = gray_blur
+                    self.settle_paper_ratio = paper_ratio
                 settle_blur = self._settle_blur if self._settle_blur is not None else (_blur3(self.settle_reference) if self.settle_reference is not None else None)
                 drift = _blur_diff(gray_blur, settle_blur)
-                drifting = drift is not None and float((drift > 8).mean()) >= c.change_ratio
+                pixel_drifting = drift is not None and float((drift > c.settle_drift_delta).mean()) >= c.settle_drift_ratio
+                area_drifting = self.settle_paper_ratio is not None and abs(paper_ratio - self.settle_paper_ratio) >= c.settle_paper_drift
+                drifting = pixel_drifting or area_drifting
                 if drifting:
-                    self.settling_at, self.settle_reference, self._settle_blur = now, gray, gray_blur
+                    self.settling_at = now
+                    self.settle_reference = gray
+                    self._settle_blur = gray_blur
+                    self.settle_paper_ratio = paper_ratio
                     self.fast_settling_at = None
                     self.frames.clear()
-                elif motion < c.fast_motion_threshold:
+                elif motion < c.fast_motion_threshold and moved_pixels < 0.003:
                     if self.fast_settling_at is None:
                         self.fast_settling_at = now
                 else:
                     self.fast_settling_at = None
                 self.state = "settling"
                 reason = "moving" if drifting else "settling"
-                self.frames.append((sharpness, frame))
+                if not drifting:
+                    self.frames.append((sharpness, motion, frame))
                 fast_sec = max(1e-3, min(c.stable_seconds, c.fast_stable_seconds))
-                p_normal = (now - self.settling_at) / c.stable_seconds
+                p_normal = (now - self.settling_at) / max(1e-3, c.stable_seconds)
                 p_fast = ((now - self.fast_settling_at) / fast_sec) if self.fast_settling_at is not None else 0.0
                 progress = min(1.0, max(p_normal, p_fast))
-                if progress >= 1:
+                if progress >= 1.0 and (motion >= c.trigger_motion_threshold or not self.frames):
+                    progress = min(progress, 0.95)
+                    self.fast_settling_at = None
+                if progress >= 1.0:
                     if self.reference is not None and changed < c.change_ratio and not self.force_cycle:
                         self.state, reason = "locked", "already_captured"
                     else:
-                        captured = max(self.frames, key=lambda item: item[0])[1].copy()
+                        min_motion = min(item[1] for item in self.frames)
+                        calm_frames = [item for item in self.frames if item[1] <= min_motion + 0.20]
+                        captured = max(calm_frames, key=lambda item: item[0])[2].copy()
                         self.lock(captured)
                         self.state, reason = "captured", "candidate"
         return {

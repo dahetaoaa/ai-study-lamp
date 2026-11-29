@@ -148,6 +148,64 @@ class Engine:
         async with self.detector_lock:
             self.stability.reset()
 
+    async def clear_recognized_questions(self) -> dict:
+        """清空当前会话已识别的作业题目与抓拍缓存，保留陪伴监测、笔记、背词与持久化错题本。"""
+        async with self.capture_lock:
+            pending_tasks = list(self.tasks.values())
+            for task in pending_tasks:
+                task.cancel()
+            if pending_tasks:
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
+            self.tasks.clear()
+
+            prefetchers = []
+            for cap in self.captures.values():
+                for key in ("prefetcher", "_active_prefetcher"):
+                    pf = cap.pop(key, None)
+                    if pf is not None:
+                        prefetchers.append(pf)
+            self.captures.clear()
+            for pf in prefetchers:
+                await pf.close()
+
+            cleared_q_uids = set((self.session.data.get("questions") or {}).keys())
+            cleared_captures = len(self.session.data.get("captures") or {})
+            self.session.data["captures"] = {}
+            self.session.data["questions"] = {}
+            self.session.data["active_capture_id"] = None
+            self.session.data["selected_question_uid"] = None
+
+            threads = self.session.data.get("threads") or {}
+            self.session.data["threads"] = {"all": list(threads.get("all") or [])}
+
+            variants = self.session.data.get("variants")
+            if isinstance(variants, dict) and cleared_q_uids:
+                self.session.data["variants"] = {
+                    vid: v for vid, v in variants.items()
+                    if v.get("source_question_uid") not in cleared_q_uids
+                }
+
+            async with self.detector_lock:
+                _, _, frame = await asyncio.to_thread(self.camera.latest_packet)
+                if frame is not None and self.session.data.get("mode", {}).get("auto_capture"):
+                    self.stability.lock(frame)
+                else:
+                    self.stability.reset()
+
+            if (
+                self.voice is not None
+                and self.session.data.get("mode", {}).get("voice_target") != "vocab"
+                and (self.voice.is_playing or (self.voice.task is not None and not self.voice.task.done()))
+            ):
+                await self.voice.interrupt("clear_questions")
+
+            await self.session.emit(self.session.snapshot())
+            return {
+                "ok": True,
+                "cleared_questions": len(cleared_q_uids),
+                "cleared_captures": cleared_captures,
+            }
+
     async def monitor(self):
         last_emit, last_companion_emit, last_seq = 0, 0.0, -1
         last_reason = None
@@ -264,10 +322,11 @@ class Engine:
                 self.stability.lock(image)
             if match or fingerprint:
                 for old_id, old in reversed(self.captures.items()):
-                    if not old.get("match"):
+                    in_flight = old_id in self.tasks
+                    if not old.get("match") and not in_flight:
                         continue
                     if match:
-                        if old.get("freeform") or page_key(old["match"]) != page_key(match):
+                        if old.get("freeform") or not old.get("match") or page_key(old["match"]) != page_key(match):
                             continue
                     elif not old.get("freeform"):
                         continue
@@ -277,7 +336,8 @@ class Engine:
                     self.detection_state = {**self.detection_state, "stability": "locked", "reason": "duplicate"}
                     await self.session.emit({"type": "capture.reused", "capture_id": old_id, "source": source})
                     if self.recorder:
-                        pk = page_key(match or old["match"])
+                        ref_match = match or old.get("match")
+                        pk = page_key(ref_match) if ref_match else (None, None)
                         self.recorder.note("capture.reused", capture_id=old_id, source=source,
                                            paper_id=pk[0], page_no=pk[1])
                     result = self.session.data["captures"].get(old_id, {}).get("grade_result", {})
@@ -297,6 +357,7 @@ class Engine:
                 "image": image,
                 "jpeg": encoded.tobytes(),
                 "match": match,
+                "freeform": match is None and bool(getattr(self.settings, "freeform_ocr_enabled", True)),
                 "fingerprint": fingerprint,
                 "pre_rectified": pre_rectified,
                 "timings_ms": {"capture": elapsed(started), "match": match_ms},

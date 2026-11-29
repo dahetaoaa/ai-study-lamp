@@ -704,3 +704,34 @@ def test_batch4_line_width_splits_and_short_page_downgrade():
     assert [m["text"] for m in merged] == ["5. Question ( B )"]
 
 
+def test_clipped_left_margin_english_listening_questions_split_cleanly():
+    """左边缘裁掉题号与 'A.' 的英语听力/选择题页，应按引导语与选项行逐题切分且识别为英语。"""
+    from app.vision.freeform_segmenter import build_freeform_page_from_lines
+
+    warped = np.full((1600, 1200, 3), 248, dtype=np.uint8)
+    lines = [
+        {"box": [10, 80, 900, 115], "text": "对话 听下面七段对话，从每小题所给的 A、B、C 三个选项中选出正确答案"},
+        {"box": [180, 125, 420, 155], "text": "(每段对话读两遍)"},
+        {"box": [10, 170, 380, 200], "text": "对话，回答第6小题。"},
+        {"box": [10, 215, 480, 245], "text": "the girl in yellow?"},
+        {"box": [10, 260, 160, 290], "text": "ndy."},
+        {"box": [320, 260, 500, 290], "text": "B. Nancy."},
+        {"box": [660, 260, 820, 290], "text": "C. Jane."},
+        {"box": [10, 320, 420, 350], "text": "段对话，回答第10、11小题。"},
+        {"box": [10, 365, 500, 395], "text": "ere are the speakers?"},
+        {"box": [10, 410, 960, 440], "text": "In a supermarket. B. Around the corner. C. Next to the bank."},
+        {"box": [10, 465, 680, 495], "text": "at may the woman buy in the main shopping street?"},
+        {"box": [10, 510, 880, 540], "text": "Some drinks. B. Some books. C. Some fruit."},
+    ]
+    paper, page, _ = build_freeform_page_from_lines(lines, warped, 1200, 1600)
+    assert paper["subject"] == "en"
+    qs = page["questions"]
+    assert [q["number"] for q in qs] == ["6", "10", "11"]
+    assert all(q["type"] == "choice" for q in qs)
+    assert all(q["section"] == "听力理解" for q in qs)
+    assert qs[0]["options"] == ["A. ndy.", "B. Nancy.", "C. Jane."]
+    assert qs[1]["options"] == ["A. In a supermarket.", "B. Around the corner.", "C. Next to the bank."]
+    assert qs[2]["options"] == ["A. Some drinks.", "B. Some books.", "C. Some fruit."]
+
+
+

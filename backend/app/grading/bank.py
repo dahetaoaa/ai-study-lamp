@@ -40,7 +40,7 @@ _SECTION_TAIL_RE = re.compile(
     r"(?:从每小题|听下面|根据|阅读下面|阅读以下|完成下列|写出一个|选出).*$)"
 )
 _SECTION_CANONICAL_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"听力|听音|听句子|听对话|听短文"), "听力理解"),
+    (re.compile(r"听力|听音|听句子|听对话|听短文|听下面\s*[一二三四五六七八九十\d]+\s*段"), "听力理解"),
     (re.compile(r"完形填空"), "完形填空"),
     (re.compile(r"任务型阅读|阅读还原|七选五|五选五|还原短文|[五七]个选项.*空白"), "任务型阅读"),
     (re.compile(r"阅读理解|阅读单选|阅读短文|阅读判断|阅读以下.*短文"), "阅读理解"),
@@ -70,7 +70,7 @@ def normalize_section_title(raw_text: str | None) -> str:
     # 卷面总分部（第一部分/第二部分）与纯分值/作答指令行不作为具体题大类
     if re.match(r"^\s*第[一二三四五六七八九十]+部分\b", text):
         return ""
-    if re.match(r"^\s*[\(（]?\s*(?:共\s*\d+|每小题|小题\s*\d+|满分|从每小题|选出)", text):
+    if re.match(r"^\s*[\(（]?\s*(?:共\s*\d+|每小题|小题\s*\d+|满分|从每小题|选出|每段对话读|短文读)", text):
         return ""
     cleaned = _SECTION_PREFIX_RE.sub("", text).strip()
     cleaned = _SECTION_TAIL_RE.sub("", cleaned).strip(" .、．:：;；-—()（）")

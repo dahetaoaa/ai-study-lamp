@@ -62,6 +62,222 @@ EN_TAG_RULES: list[tuple[tuple[str, ...], str]] = [
     (("宾语从句",), "en_9_u2"),
 ]
 
+MATH_MACRO_SPECS: list[dict[str, Any]] = [
+    {
+        "macro_id": "mn_num",
+        "title": "有理数与实数",
+        "short_title": "有理数·实数",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 0,
+        "pos": [95, 130],
+        "chapter_nums": [1, 6],
+        "summary": "正负数、数轴、绝对值与平方根立方根，完成从有理数到实数系的扩充。",
+    },
+    {
+        "macro_id": "mn_alg",
+        "title": "整式与因式分解",
+        "short_title": "整式·因式分解",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 1,
+        "pos": [255, 95],
+        "chapter_nums": [2, 14],
+        "summary": "合并同类项、幂的运算、乘法公式及提公因式与公式法因式分解。",
+    },
+    {
+        "macro_id": "mn_lin_eq",
+        "title": "一次方程与不等式",
+        "short_title": "一次方程·不等式",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 1,
+        "pos": [265, 225],
+        "chapter_nums": [3, 8, 9],
+        "summary": "一元一次方程、二元一次方程组消元思想与一元一次不等式组解集。",
+    },
+    {
+        "macro_id": "mn_frac_rad",
+        "title": "分式与二次根式",
+        "short_title": "分式·二次根式",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 2,
+        "pos": [445, 90],
+        "chapter_nums": [15, 16],
+        "summary": "分式通分约分、分式方程验根与最简二次根式化简运算。",
+    },
+    {
+        "macro_id": "mn_coord_lin",
+        "title": "坐标系与一次函数",
+        "short_title": "坐标系·一次函数",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 2,
+        "pos": [460, 235],
+        "chapter_nums": [7, 19],
+        "summary": "平面直角坐标系坐标特征、一次函数图象增减性与方程不等式数形结合。",
+    },
+    {
+        "macro_id": "mn_quad_eq",
+        "title": "一元二次方程",
+        "short_title": "一元二次方程",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 3,
+        "pos": [645, 115],
+        "chapter_nums": [21],
+        "summary": "配方法、求根公式、因式分解法、判别式与韦达定理及应用建模。",
+    },
+    {
+        "macro_id": "mn_inv_fn",
+        "title": "反比例函数",
+        "short_title": "反比例函数",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 4,
+        "pos": [665, 255],
+        "chapter_nums": [26],
+        "summary": "双曲线 k 的几何意义、象限增减性与一次函数交点综合。",
+    },
+    {
+        "macro_id": "mn_quad_fn",
+        "title": "二次函数",
+        "short_title": "二次函数",
+        "domain": "数与代数",
+        "lane": 0,
+        "stage": 5,
+        "pos": [875, 165],
+        "chapter_nums": [22],
+        "summary": "抛物线顶点式、对称性、最值、与一元二次方程关系及代几压轴应用。",
+    },
+    {
+        "macro_id": "mn_geo_base",
+        "title": "相交平行与三角形",
+        "short_title": "平行线·三角形",
+        "domain": "图形与几何",
+        "lane": 1,
+        "stage": 0,
+        "pos": [140, 395],
+        "chapter_nums": [4, 5, 11],
+        "summary": "线段与角、平行线判定性质、三角形三边关系与内外角倒角模型。",
+    },
+    {
+        "macro_id": "mn_cong_sym",
+        "title": "全等三角形与轴对称",
+        "short_title": "全等·轴对称",
+        "domain": "图形与几何",
+        "lane": 1,
+        "stage": 1,
+        "pos": [345, 395],
+        "chapter_nums": [12, 13],
+        "summary": "SSS/SAS/ASA/AAS/HL 全等证明体系、角平分线、垂直平分线与等腰三角形。",
+    },
+    {
+        "macro_id": "mn_pyth_quad",
+        "title": "勾股定理与平行四边形",
+        "short_title": "勾股·四边形",
+        "domain": "图形与几何",
+        "lane": 1,
+        "stage": 2,
+        "pos": [545, 395],
+        "chapter_nums": [17, 18],
+        "summary": "直角三角形三边勾股度量、平行四边形与矩形菱形正方形判定性质。",
+    },
+    {
+        "macro_id": "mn_rot_circle",
+        "title": "旋转与圆",
+        "short_title": "旋转·圆",
+        "domain": "图形与几何",
+        "lane": 1,
+        "stage": 4,
+        "pos": [735, 395],
+        "chapter_nums": [23, 24],
+        "summary": "中心对称旋转变换、垂径定理、圆周角定理、切线判定与弧长扇形。",
+    },
+    {
+        "macro_id": "mn_sim_trig",
+        "title": "相似、三角函数与视图",
+        "short_title": "相似·三角函数",
+        "domain": "图形与几何",
+        "lane": 1,
+        "stage": 5,
+        "pos": [905, 385],
+        "chapter_nums": [27, 28, 29],
+        "summary": "相似三角形比例模型、锐角正弦余弦正切解直角三角形及三视图。",
+    },
+    {
+        "macro_id": "mn_stat_prob",
+        "title": "统计分析与概率",
+        "short_title": "统计·概率",
+        "domain": "统计与概率",
+        "lane": 2,
+        "stage": 3,
+        "pos": [545, 540],
+        "chapter_nums": [10, 20, 25],
+        "summary": "抽样直方图、平均数中位数众数方差及列表树状图求古典概型概率。",
+    },
+]
+
+MATH_MACRO_EDGES: list[dict[str, str]] = [
+    {"from": "mn_num", "to": "mn_alg", "rel": "字母代数化"},
+    {"from": "mn_num", "to": "mn_lin_eq", "rel": "等式与不等式运算"},
+    {"from": "mn_num", "to": "mn_coord_lin", "rel": "数轴拓展到平面坐标"},
+    {"from": "mn_num", "to": "mn_stat_prob", "rel": "数据度量"},
+    {"from": "mn_alg", "to": "mn_frac_rad", "rel": "整式扩充至分式根式"},
+    {"from": "mn_alg", "to": "mn_quad_eq", "rel": "因式分解降次"},
+    {"from": "mn_lin_eq", "to": "mn_coord_lin", "rel": "一次方程与直线"},
+    {"from": "mn_lin_eq", "to": "mn_quad_eq", "rel": "一次升二次建模"},
+    {"from": "mn_frac_rad", "to": "mn_quad_eq", "rel": "配方开根号"},
+    {"from": "mn_frac_rad", "to": "mn_inv_fn", "rel": "分式函数化"},
+    {"from": "mn_frac_rad", "to": "mn_pyth_quad", "rel": "二次根式边长计算"},
+    {"from": "mn_coord_lin", "to": "mn_inv_fn", "rel": "函数图象分析"},
+    {"from": "mn_coord_lin", "to": "mn_quad_fn", "rel": "一次升二次函数"},
+    {"from": "mn_quad_eq", "to": "mn_quad_fn", "rel": "零点与抛物线交点"},
+    {"from": "mn_quad_eq", "to": "mn_rot_circle", "rel": "垂径切线方程求解"},
+    {"from": "mn_inv_fn", "to": "mn_quad_fn", "rel": "函数综合"},
+    {"from": "mn_geo_base", "to": "mn_cong_sym", "rel": "倒角到全等证明"},
+    {"from": "mn_cong_sym", "to": "mn_pyth_quad", "rel": "全等推导特殊四边形"},
+    {"from": "mn_cong_sym", "to": "mn_rot_circle", "rel": "全等旋转模型"},
+    {"from": "mn_pyth_quad", "to": "mn_coord_lin", "rel": "几何距离公式"},
+    {"from": "mn_pyth_quad", "to": "mn_rot_circle", "rel": "垂径勾股计算"},
+    {"from": "mn_pyth_quad", "to": "mn_sim_trig", "rel": "直角三角形边角比"},
+    {"from": "mn_rot_circle", "to": "mn_sim_trig", "rel": "圆中相似模型"},
+    {"from": "mn_quad_fn", "to": "mn_sim_trig", "rel": "代几综合压轴"},
+]
+
+EN_MACRO_META: dict[str, dict[str, Any]] = {
+    "gc_morphology": {"short_title": "词法·构词", "domain": "词法与时态根基", "lane": 0, "stage": 0, "pos": [110, 175], "summary": "名词单复数、代词、冠词、介词方位与构词法基础。"},
+    "gc_tenses": {"short_title": "八大核心时态", "domain": "词法与时态根基", "lane": 0, "stage": 1, "pos": [320, 125], "summary": "一般现在/过去/将来、现在/过去进行、现在/过去完成时标志与辨析。"},
+    "gc_comparison": {"short_title": "比较级·最高级", "domain": "词法与时态根基", "lane": 0, "stage": 2, "pos": [330, 265], "summary": "形容词与副词原级、比较级、最高级规则变化及常见句式。"},
+    "gc_modals": {"short_title": "情态动词·推测", "domain": "谓语与非谓语进阶", "lane": 1, "stage": 1, "pos": [290, 415], "summary": "can/must/should/may 义务许可及 must/might/can't 表推测。"},
+    "gc_non_finite": {"short_title": "非谓语动词", "domain": "谓语与非谓语进阶", "lane": 1, "stage": 2, "pos": [525, 375], "summary": "动词不定式 to do、动名词 V-ing 作主宾表状补核心搭配。"},
+    "gc_passive": {"short_title": "被动语态体系", "domain": "谓语与非谓语进阶", "lane": 1, "stage": 3, "pos": [565, 165], "summary": "am/is/are done、was/were done 及含情态动词的被动语态结构。"},
+    "gc_special_sentences": {"short_title": "感叹·特殊句式", "domain": "复合从句与特殊句式", "lane": 2, "stage": 2, "pos": [510, 520], "summary": "There be、祈使句、What/How 感叹句与倒装强调基础。"},
+    "gc_adverbial_clause": {"short_title": "状语从句", "domain": "复合从句与特殊句式", "lane": 2, "stage": 3, "pos": [745, 325], "summary": "if/unless 条件、when/while 时间（主将从现）及原因让步结果状语从句。"},
+    "gc_object_clause": {"short_title": "宾语从句", "domain": "复合从句与特殊句式", "lane": 2, "stage": 4, "pos": [825, 160], "summary": "that/if/whether/wh- 引导词、陈述语序与主从时态呼应三要素。"},
+    "gc_attributive_clause": {"short_title": "定语从句", "domain": "复合从句与特殊句式", "lane": 2, "stage": 5, "pos": [900, 445], "summary": "who/whom/whose/that/which 关系代词与关系副词修饰先行词。"},
+}
+
+EN_MACRO_EDGES: list[dict[str, str]] = [
+    {"from": "gc_morphology", "to": "gc_tenses", "rel": "人称数与谓语一致"},
+    {"from": "gc_morphology", "to": "gc_comparison", "rel": "形副词性延伸"},
+    {"from": "gc_morphology", "to": "gc_modals", "rel": "助动词与情态基础"},
+    {"from": "gc_morphology", "to": "gc_special_sentences", "rel": "基础句型构建"},
+    {"from": "gc_tenses", "to": "gc_passive", "rel": "时态+be done融合"},
+    {"from": "gc_tenses", "to": "gc_non_finite", "rel": "谓语与非谓语区分"},
+    {"from": "gc_tenses", "to": "gc_adverbial_clause", "rel": "主将从现时态配合"},
+    {"from": "gc_tenses", "to": "gc_object_clause", "rel": "主从时态呼应"},
+    {"from": "gc_modals", "to": "gc_passive", "rel": "情态动词被动should be done"},
+    {"from": "gc_modals", "to": "gc_object_clause", "rel": "Could委婉请求宾从"},
+    {"from": "gc_comparison", "to": "gc_adverbial_clause", "rel": "the+比较级句式"},
+    {"from": "gc_non_finite", "to": "gc_object_clause", "rel": "疑问词+to do互换"},
+    {"from": "gc_non_finite", "to": "gc_attributive_clause", "rel": "分词短语与定从"},
+    {"from": "gc_special_sentences", "to": "gc_object_clause", "rel": "感叹词与疑问词辨析"},
+    {"from": "gc_adverbial_clause", "to": "gc_object_clause", "rel": "if条件与是否辨析"},
+    {"from": "gc_passive", "to": "gc_attributive_clause", "rel": "被动修饰语转换"},
+]
+
 
 def _det_mastery(seed_key: str, low: int, high: int) -> int:
     h = 2166136261
@@ -324,6 +540,198 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
     }
 
 
+def _attach_macro_graph(graph: dict[str, Any]) -> dict[str, Any]:
+    subject = graph.get("subject")
+    if subject == "math":
+        ch_by_num: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+        for b in graph.get("books", []):
+            for ch in b.get("chapters", []):
+                ch_by_num[int(ch.get("num", 0))] = (b, ch)
+
+        cur_sec = graph.get("current", {}).get("section_code", "21.2.3")
+        current_macro_id = "mn_quad_eq"
+        macro_nodes: list[dict[str, Any]] = []
+        for spec in MATH_MACRO_SPECS:
+            secs: list[dict[str, Any]] = []
+            ch_titles: list[str] = []
+            for num in spec["chapter_nums"]:
+                pair = ch_by_num.get(num)
+                if not pair:
+                    continue
+                b, ch = pair
+                ch_titles.append(f"{ch.get('no', '')} {ch.get('title', '')}".strip())
+                for s in ch.get("sections", []):
+                    secs.append(
+                        {
+                            "key": s["code"],
+                            "code": s["code"],
+                            "title": s["title"],
+                            "book_title": b.get("title", ""),
+                            "chapter_title": ch.get("title", ""),
+                            "status": s.get("status", "locked"),
+                            "mastery": int(s.get("mastery", 0)),
+                            "today": bool(s.get("today", False)),
+                            "exam_weight": s.get("exam_weight", "核心考点"),
+                            "key_points": list(s.get("key_points") or []),
+                            "formulas": list(s.get("formulas") or []),
+                            "session_practice": s.get("session_practice"),
+                        }
+                    )
+            child_keys = [s["key"] for s in secs]
+            if cur_sec in child_keys:
+                current_macro_id = spec["macro_id"]
+            lit_secs = [s for s in secs if s["status"] in ("mastered", "learning") or s["mastery"] > 0]
+            lit_cnt = len(lit_secs)
+            tot_cnt = len(secs)
+            has_learning = any(s["status"] == "learning" for s in secs)
+            has_next = any(s["status"] == "next" for s in secs)
+            if has_learning:
+                status = "learning"
+            elif tot_cnt and lit_cnt == tot_cnt:
+                status = "mastered"
+            elif lit_cnt > 0 or has_next:
+                status = "next"
+            else:
+                status = "locked"
+            mastery = round(sum(s["mastery"] for s in lit_secs) / len(lit_secs)) if lit_secs else 0
+            macro_nodes.append(
+                {
+                    "macro_id": spec["macro_id"],
+                    "title": spec["title"],
+                    "short_title": spec["short_title"],
+                    "domain": spec["domain"],
+                    "lane": spec["lane"],
+                    "stage": spec["stage"],
+                    "pos": list(spec["pos"]),
+                    "summary": spec["summary"],
+                    "chapters_label": " · ".join(ch_titles),
+                    "status": status,
+                    "mastery": mastery,
+                    "lit_count": lit_cnt,
+                    "total_count": tot_cnt,
+                    "today": any(s["today"] for s in secs),
+                    "child_keys": child_keys,
+                    "children": secs,
+                }
+            )
+        graph["macro_graph"] = {
+            "lanes": [
+                {"lane": 0, "title": "数与代数", "sub": "数式运算 → 方程不等式 → 三大函数"},
+                {"lane": 1, "title": "图形与几何", "sub": "平行倒角 → 全等轴对称 → 四边形与圆 → 相似三角"},
+                {"lane": 2, "title": "统计与概率", "sub": "数据抽样整理 → 集中与离散度量 → 随机概率"},
+            ],
+            "current_macro_id": current_macro_id,
+            "nodes": macro_nodes,
+            "edges": copy.deepcopy(MATH_MACRO_EDGES),
+        }
+        return graph
+
+    # 英语：以 10 大语法与话题主干作为网状大节点，下辖跨册单元（小节）与语法/词汇细化点
+    unit_lookup: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for b in graph.get("books", []):
+        for u in b.get("units", []):
+            unit_lookup[u["unit_id"]] = (b, u)
+
+    cur_uid = graph.get("current", {}).get("unit_id", "en_9_u5")
+    current_macro_id = "gc_passive"
+    covered_uids: set[str] = set()
+    clusters = copy.deepcopy(graph.get("grammar_clusters") or [])
+    for gc in clusters:
+        covered_uids.update(gc.get("unit_ids") or [])
+    # 确保全部 58 个单元都能从大节点展开访问，不遗漏任何教材单元
+    uncovered = [uid for uid in unit_lookup if uid not in covered_uids]
+    if uncovered and clusters:
+        clusters[0]["unit_ids"] = list(dict.fromkeys([*(clusters[0].get("unit_ids") or []), *uncovered]))
+
+    macro_nodes = []
+    for idx, gc in enumerate(clusters):
+        cid = gc["cluster_id"]
+        meta = EN_MACRO_META.get(
+            cid,
+            {
+                "short_title": gc.get("title", cid)[:7],
+                "domain": "谓语与非谓语进阶",
+                "lane": idx % 3,
+                "stage": min(5, idx // 2),
+                "pos": [140 + (idx % 5) * 185, 160 + (idx // 5) * 240],
+                "summary": gc.get("title", ""),
+            },
+        )
+        children: list[dict[str, Any]] = []
+        for uid in gc.get("unit_ids") or []:
+            pair = unit_lookup.get(uid)
+            if not pair:
+                continue
+            b, u = pair
+            children.append(
+                {
+                    "key": uid,
+                    "code": f"{b.get('title', '').replace('年级', '').replace('全一册', '全')} {u.get('code', '')}".strip(),
+                    "title": u.get("grammar_focus") or u.get("cn_title") or u.get("title", ""),
+                    "en_title": u.get("title", ""),
+                    "cn_title": u.get("cn_title", ""),
+                    "book_title": b.get("title", ""),
+                    "status": u.get("status", "locked"),
+                    "mastery": int(u.get("mastery", 0)),
+                    "today": bool(u.get("today", False)),
+                    "key_points": list(u.get("grammar_points") or []),
+                    "key_vocab": list(u.get("key_vocab") or [])[:8],
+                    "key_patterns": list(u.get("key_patterns") or []),
+                    "session_practice": u.get("session_practice"),
+                }
+            )
+        child_keys = [c["key"] for c in children]
+        if cur_uid == "en_9_u5" and cid == "gc_passive":
+            current_macro_id = cid
+        elif cur_uid in child_keys and current_macro_id != "gc_passive":
+            current_macro_id = cid
+        lit_children = [c for c in children if c["status"] in ("mastered", "learning") or c["mastery"] > 0]
+        lit_cnt = len(lit_children)
+        tot_cnt = len(children)
+        has_learning = any(c["key"] == cur_uid or c["status"] == "learning" for c in children)
+        if has_learning:
+            status = "learning"
+        elif tot_cnt and lit_cnt == tot_cnt:
+            status = "mastered"
+        elif lit_cnt > 0:
+            status = "next"
+        else:
+            status = "locked"
+        mastery = round(sum(c["mastery"] for c in lit_children) / len(lit_children)) if lit_children else 0
+        macro_nodes.append(
+            {
+                "macro_id": cid,
+                "title": gc.get("title", cid),
+                "short_title": meta["short_title"],
+                "domain": meta["domain"],
+                "lane": meta["lane"],
+                "stage": meta["stage"],
+                "pos": list(meta["pos"]),
+                "summary": meta["summary"],
+                "chapters_label": f"关联跨册 {tot_cnt} 个教材单元",
+                "status": status,
+                "mastery": mastery,
+                "lit_count": lit_cnt,
+                "total_count": tot_cnt,
+                "today": any(c["today"] or c["key"] == cur_uid for c in children),
+                "child_keys": child_keys,
+                "children": children,
+            }
+        )
+
+    graph["macro_graph"] = {
+        "lanes": [
+            {"lane": 0, "title": "词法与时态根基", "sub": "词性构词 → 八大核心时态 → 比较等级"},
+            {"lane": 1, "title": "谓语与非谓语进阶", "sub": "情态动词推测 → 被动语态体系 → 非谓语动词"},
+            {"lane": 2, "title": "复合从句与特殊句式", "sub": "特殊句式 → 状语从句 → 宾语从句 → 定语从句"},
+        ],
+        "current_macro_id": current_macro_id,
+        "nodes": macro_nodes,
+        "edges": copy.deepcopy(EN_MACRO_EDGES),
+    }
+    return graph
+
+
 def match_question_node(subject: str, tag: str | None) -> str | None:
     if not tag:
         return None
@@ -340,7 +748,7 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
         raise KeyError(subject)
     graph = copy.deepcopy(graphs[subject])
     if not session_data:
-        return graph
+        return _attach_macro_graph(graph)
 
     # 融合当前会话实时批改题目与变式巩固练习，动态反映“今天刚做过哪些题、对错如何、掌握度提升”
     captures = session_data.get("captures", {})
@@ -474,7 +882,7 @@ def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) 
                         if u["unit_id"] == graph["current"].get("unit_id"):
                             graph["current"]["unit_mastery"] = u["mastery"]
 
-    return graph
+    return _attach_macro_graph(graph)
 
 
 def get_node_mastery(
