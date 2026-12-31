@@ -1,0 +1,451 @@
+{
+  "generated_at": "2026-11-23",
+  "machine": {
+    "gpu": "NVIDIA GeForce RTX 4090 D (24564 MiB)",
+    "cpu": "Intel Core i7-14700F",
+    "ram_total_gb": 62,
+    "ram_avail_gb": 44,
+    "disk_avail": "1.7 TB",
+    "vllm_occupied_mb": {
+      "Qwen3.5-2B (HWR, :8001)": 5504,
+      "PaddleOCR-VL-1.6 (OCR, :8002)": 3100,
+      "Qwen3-ASR-1.7B (ASR, :8003)": 6080,
+      "Xorg / GNOME Desktop": 557
+    },
+    "current_tts_mb": 4854,
+    "tts_safe_budget_mb": 6500,
+    "tts_max_headroom_mb": 9300
+  },
+  "samples": [
+    {
+      "id": "s1_math",
+      "title": "样例 1：数学纠错讲解（114字）",
+      "desc": "学习台灯最核心的日常短讲解场景，包含移项、正负号、数字和温柔引导。",
+      "text": "这道题你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负3x，移到左边应该变成正3x，和原来的2x合在一起就是5x。所以最后是5x等于15，两边同时除以5，x应该等于3，不是负3。你可以先顺着这一步重新算一遍。"
+    },
+    {
+      "id": "s2_english",
+      "title": "样例 2：英语中英混读（111字）",
+      "desc": "检验中英文自然切换、英文例句流畅度及语法讲解语气。",
+      "text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year，这样时态就完全对上了。"
+    },
+    {
+      "id": "s3_long",
+      "title": "样例 3：多逗号长复句（118字）",
+      "desc": "专门测试断气、断句停顿与语气连贯性，最容易暴露传统切句模型的毛病。",
+      "text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向，比较区间两个端点的函数值，这样才不容易丢分。"
+    }
+  ],
+  "ref_audio": "ref_prompt.wav",
+  "ref_text": "希望你以后能够做的比我还好呦。",
+  "models": [
+    {
+      "key": "qwen3_tts_current",
+      "name": "【当前线上基线】Qwen3-TTS-1.7B（逗号切句+1.2x）",
+      "org": "Qwen（项目当前部署配置）",
+      "params": "1.7B",
+      "license": "Apache-2.0",
+      "sample_rate": 24000,
+      "streaming": "流式 chunk_size=4 + SentenceSplitter 6/15字切句 + libsonic 1.2x",
+      "voice_info": "内置音色 Vivian + speech_instruct",
+      "device": "cuda (faster_qwen3_tts)",
+      "load_time_s": 2.5,
+      "vram_peak_mb": 4331.9,
+      "notes": "严格复现项目当前线上代码行为：按逗号每6~15字切一段独立合成，再用libsonic做1.2倍加速，容易出现段间断气与语气跳变。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/qwen3_tts_current/s1_math.wav",
+          "duration_s": 29.67,
+          "gen_time_s": 9.111,
+          "rtf": 0.3071,
+          "segments": 6,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五，x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/qwen3_tts_current/s2_english.wav",
+          "duration_s": 29.44,
+          "gen_time_s": 9.02,
+          "rtf": 0.3063,
+          "segments": 7,
+          "asr_text": "这里不能选B，因为句尾有 since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用 has，后面跟动词的过去分词 lived。整句话读起来就是 She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/qwen3_tts_current/s3_long.wav",
+          "duration_s": 25.18,
+          "gen_time_s": 7.703,
+          "rtf": 0.3059,
+          "segments": 6,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 100.0,
+      "avg_rtf": 0.3064
+    },
+    {
+      "key": "qwen3_tts_whole",
+      "name": "【同模型对照】Qwen3-TTS-1.7B（整段不切句 1.0x）",
+      "org": "Qwen（同模型去切碎/去变速）",
+      "params": "1.7B",
+      "license": "Apache-2.0",
+      "sample_rate": 24000,
+      "streaming": "整段输入 chunk_size=12，原速 1.0x",
+      "voice_info": "内置音色 Vivian + speech_instruct",
+      "device": "cuda (faster_qwen3_tts)",
+      "load_time_s": 2.5,
+      "vram_peak_mb": 4331.9,
+      "notes": "与线上完全相同的权重与音色，仅去掉逗号切碎和libsonic 1.2x变速，用于区分「模型本身上限」与「工程切句副作用」。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/qwen3_tts_whole/s1_math.wav",
+          "duration_s": 27.28,
+          "gen_time_s": 6.607,
+          "rtf": 0.2422,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五，x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/qwen3_tts_whole/s2_english.wav",
+          "duration_s": 25.44,
+          "gen_time_s": 6.041,
+          "rtf": 0.2374,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/qwen3_tts_whole/s3_long.wav",
+          "duration_s": 26.32,
+          "gen_time_s": 6.246,
+          "rtf": 0.2373,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向，比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 100.0,
+      "avg_rtf": 0.239
+    },
+    {
+      "key": "voxcpm2_clone",
+      "name": "VoxCPM2 (2B · 音色克隆 48kHz)",
+      "org": "OpenBMB / 面壁智能",
+      "params": "2B (Tokenizer-free Diffusion AR)",
+      "license": "Apache-2.0",
+      "sample_rate": 48000,
+      "streaming": "支持原生实时流式（Nano-VLLM 加速 RTF ~0.13）",
+      "voice_info": "统一参考女声 Ultimate Cloning",
+      "device": "cuda",
+      "load_time_s": 8.34,
+      "vram_peak_mb": 6195.0,
+      "notes": "2026年热门中文端到端无离散Tokenizer模型，48kHz高采样率直出，气息连贯度和上下文韵律表现突出。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/voxcpm2_clone/s1_math.wav",
+          "duration_s": 25.76,
+          "gen_time_s": 8.304,
+          "rtf": 0.3223,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五，x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/voxcpm2_clone/s2_english.wav",
+          "duration_s": 24.8,
+          "gen_time_s": 7.974,
+          "rtf": 0.3215,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/voxcpm2_clone/s3_long.wav",
+          "duration_s": 23.52,
+          "gen_time_s": 7.773,
+          "rtf": 0.3305,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量 x 的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向，比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 100.0,
+      "avg_rtf": 0.3248
+    },
+    {
+      "key": "voxcpm2_design",
+      "name": "VoxCPM2 (2B · 自然语言捏声线 48kHz)",
+      "org": "OpenBMB / 面壁智能",
+      "params": "2B (Voice Design)",
+      "license": "Apache-2.0",
+      "sample_rate": 48000,
+      "streaming": "支持原生实时流式",
+      "voice_info": "Voice Design 提示词：(温柔清晰的年轻女老师，语调平实自然，语速适中，吐字清楚，耐心讲解)",
+      "device": "cuda",
+      "load_time_s": 8.34,
+      "vram_peak_mb": 6195.0,
+      "notes": "同一 VoxCPM2 权重，无需参考音频，直接通过中文描述定制「温柔清晰女老师」语气与音色。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/voxcpm2_design/s1_math.wav",
+          "duration_s": 22.24,
+          "gen_time_s": 7.133,
+          "rtf": 0.3207,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五，x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/voxcpm2_design/s2_english.wav",
+          "duration_s": 26.24,
+          "gen_time_s": 8.443,
+          "rtf": 0.3218,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/voxcpm2_design/s3_long.wav",
+          "duration_s": 23.84,
+          "gen_time_s": 7.681,
+          "rtf": 0.3222,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 100.0,
+      "avg_rtf": 0.3216
+    },
+    {
+      "key": "omnivoice",
+      "name": "OmniVoice (Qwen3-0.6B)",
+      "org": "k2-fsa",
+      "params": "0.6B (Diffusion LM)",
+      "license": "Apache-2.0",
+      "sample_rate": 24000,
+      "streaming": "整句/分块超快生成（RTF极低）",
+      "voice_info": "统一参考女声零样本克隆（也支持 Voice Design）",
+      "device": "cuda",
+      "load_time_s": 1.37,
+      "vram_peak_mb": 2922.4,
+      "notes": "2026年基于 Qwen3-0.6B 的非自回归扩散语言模型 TTS，生成极快且支持600+语言与中英混读。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/omnivoice/s1_math.wav",
+          "duration_s": 23.56,
+          "gen_time_s": 0.84,
+          "rtf": 0.0356,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/omnivoice/s2_english.wav",
+          "duration_s": 21.44,
+          "gen_time_s": 0.763,
+          "rtf": 0.0356,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/omnivoice/s3_long.wav",
+          "duration_s": 22.82,
+          "gen_time_s": 0.799,
+          "rtf": 0.035,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量 x 的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 100.0,
+      "avg_rtf": 0.0354
+    },
+    {
+      "key": "cosyvoice3",
+      "name": "Fun-CosyVoice3-0.5B-2512",
+      "org": "FunAudioLLM / 阿里通义",
+      "params": "0.5B",
+      "license": "Apache-2.0",
+      "sample_rate": 24000,
+      "streaming": "双向流式（文本流入+音频流出，首包约150ms）",
+      "voice_info": "统一参考女声零样本克隆（支持指令控语气与方言）",
+      "device": "cuda (fp32/bf16 default)",
+      "load_time_s": 5.34,
+      "vram_peak_mb": 3501.1,
+      "notes": "阿里通义主力流式TTS，支持双向流式输入，能直接对接LLM流式文字而无需按逗号硬切句。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/cosyvoice3/s1_math.wav",
+          "duration_s": 30.12,
+          "gen_time_s": 6.982,
+          "rtf": 0.2318,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五x应该等于三，不是负三。你可以先顺着这一步重新算一遍。 嗯。",
+          "asr_match_pct": 99.5
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/cosyvoice3/s2_english.wav",
+          "duration_s": 24.96,
+          "gen_time_s": 5.829,
+          "rtf": 0.2335,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是：She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/cosyvoice3/s3_long.wav",
+          "duration_s": 23.52,
+          "gen_time_s": 5.593,
+          "rtf": 0.2378,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量 x 的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 99.8,
+      "avg_rtf": 0.2344
+    },
+    {
+      "key": "indextts25",
+      "name": "IndexTTS-2.5 (0.8B)",
+      "org": "Bilibili IndexTeam",
+      "params": "0.8B GPT + Flow + BigVGAN",
+      "license": "Bilibili Model License（非 Apache-2.0，商用需核对协议）",
+      "sample_rate": 22050,
+      "streaming": "整句合成（官方无原生流式首包，长文按句拼接）",
+      "voice_info": "统一参考女声零样本克隆（支持情感向量与拼音纠错）",
+      "device": "cuda (bf16)",
+      "load_time_s": 7.7,
+      "vram_peak_mb": 5997.7,
+      "notes": "B站2026新版，中文断句节奏与中英混读口碑高；但显存占用偏大且无原生流式，商用需留意协议。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/indextts25/s1_math.wav",
+          "duration_s": 20.84,
+          "gen_time_s": 4.728,
+          "rtf": 0.2269,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/indextts25/s2_english.wav",
+          "duration_s": 18.65,
+          "gen_time_s": 4.338,
+          "rtf": 0.2326,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here，这样时态就完全对上了。",
+          "asr_match_pct": 94.7
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/indextts25/s3_long.wav",
+          "duration_s": 20.25,
+          "gen_time_s": 4.561,
+          "rtf": 0.2253,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 98.2,
+      "avg_rtf": 0.2283
+    },
+    {
+      "key": "moss_tts_nano",
+      "name": "MOSS-TTS-Nano (0.1B)",
+      "org": "OpenMOSS / MOSI.AI",
+      "params": "0.1B (100M)",
+      "license": "Apache-2.0",
+      "sample_rate": 48000,
+      "streaming": "支持低延迟流式（可纯 CPU 实时）",
+      "voice_info": "统一参考女声零样本克隆",
+      "device": "cuda",
+      "load_time_s": 0.35,
+      "vram_peak_mb": 1393.7,
+      "notes": "2026年4月发布的超轻量100M多语言TTS，显存极小，可放CPU运行彻底释放4090D显存。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/moss_tts_nano/s1_math.wav",
+          "duration_s": 24.24,
+          "gen_time_s": 6.563,
+          "rtf": 0.2707,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三sin，移到左边应该变成正三x，和原来的二sin合在一起就是五sin，所以最后是五sin等于十五，两边同时除以五x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 92.8
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/moss_tts_nano/s2_english.wav",
+          "duration_s": 20.72,
+          "gen_time_s": 5.595,
+          "rtf": 0.27,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词lived。整句话读起来就是She has lived here since last year。这样时态就完全对上了。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/moss_tts_nano/s3_long.wav",
+          "duration_s": 23.76,
+          "gen_time_s": 6.45,
+          "rtf": 0.2714,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 97.6,
+      "avg_rtf": 0.2707
+    },
+    {
+      "key": "kokoro_82m",
+      "name": "Kokoro-82M-v1.1-zh",
+      "org": "hexgrad",
+      "params": "82M",
+      "license": "Apache-2.0",
+      "sample_rate": 24000,
+      "streaming": "按分句流式",
+      "voice_info": "内置中文女声 zf_001（项目已有接口）",
+      "device": "cuda",
+      "load_time_s": 7.26,
+      "vram_peak_mb": 1272.7,
+      "notes": "极致轻量，CPU 也能实时跑，显存占用极低；但韵律偏平、长句停顿与中英混读表现一般。",
+      "samples": [
+        {
+          "id": "s1_math",
+          "file": "audio/kokoro_82m/s1_math.wav",
+          "duration_s": 22.35,
+          "gen_time_s": 0.104,
+          "rtf": 0.0046,
+          "asr_text": "这道题，你的思路其实已经对了一大半，问题出在移项的时候忘记变号了。你看，等号右边是负三x，移到左边应该变成正三x，和原来的二x合在一起就是五x，所以最后是五x等于十五，两边同时除以五，x应该等于三，不是负三。你可以先顺着这一步重新算一遍。",
+          "asr_match_pct": 100.0
+        },
+        {
+          "id": "s2_english",
+          "file": "audio/kokoro_82m/s2_english.wav",
+          "duration_s": 20.43,
+          "gen_time_s": 0.09,
+          "rtf": 0.0044,
+          "asr_text": "这里不能选B，因为句尾有since last year，表示动作从去年一直持续到现在，需要用现在完成时。另外，主语是第三人称单数，所以助动词要用has，后面跟动词的过去分词le。整句话读起来就是She has lived here since last year，这样时态就完全对上了。",
+          "asr_match_pct": 98.8
+        },
+        {
+          "id": "s3_long",
+          "file": "audio/kokoro_82m/s3_long.wav",
+          "duration_s": 22.0,
+          "gen_time_s": 0.095,
+          "rtf": 0.0043,
+          "asr_text": "遇到这种二次函数求最值的题，别急着直接往顶点公式里硬套，先看清楚自变量x的取值范围。如果对称轴刚好落在给定区间里面，那顶点就是最值点；但如果对称轴跑到了区间外面，就得结合开口方向，比较区间两个端点的函数值，这样才不容易丢分。",
+          "asr_match_pct": 100.0
+        }
+      ],
+      "avg_asr_match_pct": 99.6,
+      "avg_rtf": 0.0044
+    }
+  ]
+}

@@ -96,13 +96,15 @@ function detSVG(cap, g) {
 }
 
 export function createStage(app) {
-  const cam = $('#cam'), live = $('#live'), sheet = $('#sheet'), still = $('#still'), ovl = $('#ovl');
+  const cam = $('#cam'), live = $('#live'), liveUsb = $('#liveUsb'), sheet = $('#sheet'), still = $('#still'), ovl = $('#ovl');
   const camMsg = $('#camMsg'), badge = $('#camBadge'), badgeT = $('#camBadgeT'), kpPop = $('#stageKpPop');
   const cap = $('#cap'), capT = $('#capT'), capWho = $('#capWho');
   const liveDot = $('#liveDot'), camTitle = $('#camTitle'), btnView = $('#btnView'), btnGrade = $('#btnGrade'), btnCapture = $('#btnCapture');
+  const btnUsbCam = $('#btnUsbCam'), usbCamSelect = $('#usbCamSelect'), btnUsbRotate = $('#btnUsbRotate'), btnUsbRefresh = $('#btnUsbRefresh');
   const stab = $('#stab'), stabT = $('#stabT');
   const dismissedPopUids = new Set();
   let lastSheetTf = { tx: 0, ty: 0, s: 1 };
+  let lastUsbOptSig = '';
 
   ovl.innerHTML = '';
   const gHits = document.createElementNS(NS, 'g');
@@ -123,8 +125,47 @@ export function createStage(app) {
 
   const viewed = () => (S.ui.view && S.d.captures[S.ui.view]) || null;
 
+  function syncUsbControls() {
+    const usb = app.usbCam;
+    if (!usb || !btnUsbCam) return;
+    const st = usb.state();
+    btnUsbCam.disabled = st.starting;
+    btnUsbCam.textContent = st.starting ? '连接中…' : st.active ? '关闭 USB' : 'USB 相机';
+    btnUsbCam.classList.toggle('on', st.active);
+    btnUsbCam.setAttribute('aria-pressed', String(st.active));
+    if (btnUsbRotate) {
+      btnUsbRotate.hidden = !st.active;
+      btnUsbRotate.textContent = `旋转画面：${st.rotation}°`;
+    }
+    if (btnUsbRefresh) btnUsbRefresh.hidden = !st.active;
+    if (usbCamSelect) {
+      const showSelect = st.active && st.devices.length > 0;
+      usbCamSelect.hidden = !showSelect;
+      if (showSelect) {
+        const sig = st.devices.map((d) => `${d.deviceId}:${d.label}`).join('|') + '=>' + st.deviceId;
+        if (sig !== lastUsbOptSig) {
+          lastUsbOptSig = sig;
+          usbCamSelect.innerHTML = st.devices
+            .map((d) => `<option value="${esc(d.deviceId)}"${d.deviceId === st.deviceId ? ' selected' : ''}>${esc(d.label)}</option>`)
+            .join('');
+        }
+        if (st.deviceId && usbCamSelect.value !== st.deviceId) usbCamSelect.value = st.deviceId;
+      }
+    }
+  }
+
   function setLive(on) {
-    if (on) {
+    const usbActive = !!app.usbCam?.isActive();
+    if (on && usbActive) {
+      if (live.getAttribute('src')) live.setAttribute('src', '');
+      live.hidden = true;
+      sheet.hidden = true;
+      if (liveUsb) {
+        liveUsb.hidden = false;
+        app.usbCam.attachVideo(liveUsb, cam);
+      }
+    } else if (on) {
+      if (liveUsb) liveUsb.hidden = true;
       sheet.hidden = true;
       live.hidden = false;
       if (live.getAttribute('src') !== app.liveSrc) {
@@ -135,6 +176,7 @@ export function createStage(app) {
       // 切到定格图或离开工作台时断开 MJPEG 连接，释放后端名额与浏览器同源连接池。
       if (live.getAttribute('src')) live.setAttribute('src', '');
       live.hidden = true;
+      if (liveUsb) liveUsb.hidden = true;
       sheet.hidden = !viewed();
     }
   }
@@ -176,7 +218,7 @@ export function createStage(app) {
     const w = h * 3.85;
     const fs = h * 0.52;
     return `<g class="kp-anchor-svg" data-kp-uid="${esc(q.question_uid)}">` +
-      `<rect x="${f1(anchor[0])}" y="${f1(anchor[1] - h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(h * 0.22)}"/>` +
+      `<rect x="${f1(anchor[0])}" y="${f1(anchor[1] - h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(h * 0.12)}"/>` +
       `<text x="${f1(anchor[0] + w / 2)}" y="${f1(anchor[1])}" font-size="${f1(fs)}" dominant-baseline="central" text-anchor="middle">知识点·练一题</text>` +
       `</g>`;
   }
@@ -215,13 +257,11 @@ export function createStage(app) {
   function renderKpPop(c) {
     if (!kpPop) return;
     if (!c) { kpPop.hidden = true; return; }
-    const qs = (c.question_uids || []).map((u) => S.d.questions[u]).filter(Boolean);
+    // 只在选中错题时弹出，浏览整页时不遮挡试卷
     const sel = S.d.questions[S.d.selected_question_uid];
     let targetQ = null;
     if (sel && sel.capture_id === c.capture_id) {
       if (viewStatus(sel) === 'wrong' && !dismissedPopUids.has(sel.question_uid)) targetQ = sel;
-    } else {
-      targetQ = qs.find((q) => viewStatus(q) === 'wrong' && !dismissedPopUids.has(q.question_uid)) || null;
     }
     if (!targetQ) {
       kpPop.hidden = true;
@@ -230,23 +270,17 @@ export function createStage(app) {
 
     const kp = resolveQuestionKnowledge(targetQ, c);
     const vars = variantsForQuestion(targetQ.question_uid, targetQ);
-    const errTxt = targetQ.error_note ? `错因：${plain(targetQ.error_note)}` : '';
-    const kpTxt = kp.keyPoints?.[0] || '';
+    const errTxt = targetQ.error_note ? plain(targetQ.error_note) : '';
 
     kpPop.innerHTML = `
       <div class="skp-head">
-        <span class="skp-badge">第 ${esc(targetQ.no)} 题答错 · 对应知识点</span>
-        <button type="button" class="skp-close" data-pop-close="${esc(targetQ.question_uid)}" aria-label="收起提示">×</button>
-      </div>
-      <button type="button" class="skp-node-link" data-pop-graph="${esc(targetQ.question_uid)}" title="点击在知识图谱中展开该节点">
-        <span class="skp-macro">${esc(kp.macroTitle)}</span>
-        <span class="skp-sep">›</span>
         <strong class="skp-sec">${esc(kp.sectionTitle)}</strong>
-      </button>
-      ${(errTxt || kpTxt) ? `<p class="skp-tip">${esc([errTxt, kpTxt].filter(Boolean).join(' ｜ '))}</p>` : ''}
+        <button type="button" class="skp-close" data-pop-close="${esc(targetQ.question_uid)}" aria-label="收起">×</button>
+      </div>
+      ${errTxt ? `<p class="skp-tip">${esc(errTxt)}</p>` : ''}
       <div class="skp-actions">
-        <button type="button" class="skp-btn primary" data-pop-practice="${esc(targetQ.question_uid)}">${vars.length ? `查看已生成变式 (${vars.length})` : '举一反三再练一道'}</button>
-        <button type="button" class="skp-btn" data-pop-graph="${esc(targetQ.question_uid)}">打开知识图谱 →</button>
+        <button type="button" class="skp-btn primary" data-pop-practice="${esc(targetQ.question_uid)}">${vars.length ? `变式题 (${vars.length})` : '再练一道'}</button>
+        <button type="button" class="skp-btn" data-pop-graph="${esc(targetQ.question_uid)}">知识图谱 →</button>
       </div>
     `;
     kpPop.hidden = false;
@@ -255,7 +289,7 @@ export function createStage(app) {
     const g = pageGeo(c);
     const sr = spotRect(targetQ, g);
     const { tx, ty, s } = lastSheetTf;
-    const popW = Math.min(316, cw - 24);
+    const popW = Math.min(kpPop.offsetWidth || 316, cw - 24);
     const popH = kpPop.offsetHeight || 148;
     let left = cw - popW - 14;
     let top = 14;
@@ -321,25 +355,28 @@ export function createStage(app) {
   }
 
   function status() {
+    syncUsbControls();
     const c = viewed();
+    const usbSt = app.usbCam ? app.usbCam.state() : null;
+    const usbActive = Boolean(usbSt?.active);
     // 顶栏
     liveDot.classList.toggle('still', !!c);
     if (c) {
-      const where = c.paper_id ? `${subjectName(c.subject)} 第${c.page_no}页` : '未匹配';
-      camTitle.innerHTML = `定格画面 <span>· ${esc(c.ts || '')} · ${esc(where)}</span>`;
+      const where = c.paper_id ? `${subjectName(c.subject)} 第${c.page_no}页` : '定格画面';
+      camTitle.textContent = where;
       btnView.hidden = false;
-      btnView.textContent = '回到实时画面';
+      btnView.textContent = '实时画面';
     } else {
-      camTitle.innerHTML = `书桌画面 <span>· ${S.mock ? '回放' : 'LIVE'}</span>`;
+      camTitle.textContent = usbActive ? (usbSt.deviceLabel || 'USB 摄像头') : '书桌画面';
       const act = S.d.captures[S.d.active_capture_id];
       btnView.hidden = !act;
-      btnView.textContent = '查看定格';
+      btnView.textContent = '定格画面';
     }
     const act = S.d.captures[S.d.active_capture_id];
     const idle = c && c.capture_id === S.d.active_capture_id && (c.question_uids || []).length > 0 &&
       (c.question_uids || []).every((u) => { const q = S.d.questions[u]; return !q || q.status === 'idle'; });
     btnGrade.hidden = !idle;
-    btnCapture.disabled = S.conn !== 'open' && S.conn !== 'mock';
+    btnCapture.disabled = (S.conn !== 'open' && S.conn !== 'mock') || Boolean(usbSt?.capturing);
     void act;
     // 稳帧进度
     const cs = S.cam;
@@ -353,8 +390,9 @@ export function createStage(app) {
     // 画面左上角徽标
     let b = '';
     if (!c && settling) b = '保持纸张静止 · ' + Math.round((cs.progress || 0) * 100) + '%';
+    else if (!c && usbActive && usbSt.wsState === 'reconnecting') b = 'USB 推流重连中…';
     else if (!c && fresh && (cs.reason === 'hand_present' || cs.hand_present)) b = '检测到手部遮挡，移开手掌后自动拍照';
-    else if (!c && fresh && cs.reason === 'incomplete_page') b = '试卷未完全入镜，请放正纸张';
+    else if (!c && fresh && cs.reason === 'incomplete_page') b = '试卷未完全入镜，请将纸张完整放入画面';
     else if (!c && fresh && cs.reason === 'blurry') b = '画面偏模糊，请放平纸张或调整光线';
     else if (!c && fresh && cs.reason === 'low_content') b = '未检测到清晰文字，请放好试卷';
     else if (!c && fresh && cs.stability === 'captured') b = '已抓拍，正在识别…';
@@ -370,8 +408,15 @@ export function createStage(app) {
     if (c) {
       if (stillErr) msg = '这张抓拍图已过期（后端只保留最近 20 张），请重新抓拍';
       else if (S.ui.unmatched.has(c.capture_id)) msg = '未能识别到有效题目，请调整纸张位置或光线后重拍';
-    } else if (cs.status === 'no_camera') msg = '未检测到相机';
-    else if (liveErr) msg = S.conn === 'open' ? '实时画面暂不可用（预览路数已满，或相机未就绪）' : '实时画面暂不可用，正在等待后端…';
+    } else if (usbActive) {
+      msg = '';
+    } else if (usbSt?.error) {
+      msg = usbSt.error;
+    } else if (cs.status === 'no_camera' || cs.reason === 'no_camera') {
+      msg = '未检测到台灯相机，可改用右上角“USB 相机”';
+    } else if (liveErr) {
+      msg = S.conn === 'open' ? '实时画面暂不可用，可改用右上角“USB 相机”' : '实时画面暂不可用，正在等待后端…';
+    }
     camMsg.hidden = !msg;
     camMsg.textContent = msg;
     caption();
@@ -430,7 +475,33 @@ export function createStage(app) {
   });
   btnView.addEventListener('click', () => app.setView(viewed() ? null : S.d.active_capture_id));
   btnGrade.addEventListener('click', () => app.send({ type: 'session.grade_current' }));
-  btnCapture.addEventListener('click', () => app.send({ type: 'camera.capture', grade: true }));
+  btnCapture.addEventListener('click', () => {
+    if (app.usbCam?.isActive()) {
+      app.usbCam.captureNow({ target: 'homework', grade: true });
+    } else {
+      app.send({ type: 'camera.capture', grade: true });
+    }
+  });
+  btnUsbCam?.addEventListener('click', async () => {
+    if (!app.usbCam) return;
+    if (!app.usbCam.isActive() && viewed()) app.setView(null);
+    await app.usbCam.toggle();
+    render();
+  });
+  usbCamSelect?.addEventListener('change', async () => {
+    if (!app.usbCam || !usbCamSelect.value) return;
+    await app.usbCam.selectDevice(usbCamSelect.value);
+    render();
+  });
+  btnUsbRotate?.addEventListener('click', () => {
+    app.usbCam?.rotate();
+    syncUsbControls();
+  });
+  btnUsbRefresh?.addEventListener('click', async () => {
+    await app.usbCam?.refreshDevices();
+    syncUsbControls();
+    app.toast?.('已刷新摄像头列表');
+  });
   const btnUpload = $('#btnUpload'), fileInject = $('#fileInject');
   if (btnUpload && fileInject) {
     btnUpload.addEventListener('click', () => fileInject.click());
@@ -457,7 +528,7 @@ export function createStage(app) {
     });
   }
 
-  if (window.ResizeObserver) new ResizeObserver(() => reframe(true)).observe(cam);
+  if (window.ResizeObserver) new ResizeObserver(() => { reframe(true); app.usbCam?.relayout(); }).observe(cam);
 
   return { render, reframe, status, caption };
 }

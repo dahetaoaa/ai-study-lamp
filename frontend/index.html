@@ -3,133 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AI学伴 · 双科学习与知识图谱看板</title>
+<title>AI学伴</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/styles.css">
 <link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/posture-glow.css">
 <script defer src="vendor/katex/katex.min.js"></script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <div class="shell" id="shell" data-route="overview">
 
-  <!-- ==================== 全局左侧导航栏（常驻） ==================== -->
+  <!-- ==================== 主导航：首页为完整侧栏，其余页面收成窄栏，窄屏变底部导航 ==================== -->
   <aside class="rail" id="rail" aria-label="主导航">
     <div class="rail-brand">
-      <button class="brand-btn" type="button" data-route-go="overview" title="回到双科总览">
-        <span class="brand-glyph" aria-hidden="true">
-          <svg viewBox="0 0 22 22"><circle cx="7.4" cy="11" r="4.6" fill="currentColor"/><circle cx="14.6" cy="11" r="4.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        </span>
+      <button class="brand-btn" type="button" data-route-go="overview" aria-label="AI学伴，回到首页">
+        <svg class="brand-glyph" viewBox="0 0 30 22" aria-hidden="true"><circle class="bg-a" cx="10.5" cy="11" r="8.5"/><circle class="bg-b" cx="19.5" cy="11" r="8.5"/></svg>
         <span class="brand-name">AI学伴</span>
       </button>
       <span class="rail-conn" title="台灯连接状态"><i class="kdot" data-conn-dot></i></span>
     </div>
 
-    <div class="profile-card">
-      <div class="profile-av">宇</div>
-      <div class="profile-meta">
-        <div class="profile-title"><strong id="railStudentName">小宇</strong> · <span id="railStudentGrade">九年级</span></div>
-        <div class="profile-sub">连续学习 <b class="num" id="railStreak">23</b> 天</div>
-      </div>
-    </div>
-
-    <div class="rail-primary">
-      <button class="overview-nav" type="button" data-route-go="overview" aria-current="page">
-        <span class="ov-ico" aria-hidden="true">
-          <svg viewBox="0 0 20 20"><path d="M3.5 9.2 10 3.8l6.5 5.4v6.6a.9.9 0 0 1-.9.9h-3.8v-4.5H8.2v4.5H4.4a.9.9 0 0 1-.9-.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-        </span>
-        <span class="ov-txt">
-          <strong>双科知识图谱</strong>
-          <small>数学 · 英语网状总览</small>
-        </span>
+    <nav class="rail-nav">
+      <button class="nav-item overview-nav" type="button" data-route-go="overview" aria-current="page">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><circle class="ln" cx="10" cy="4.6" r="2.1"/><circle class="ln" cx="4.6" cy="14.6" r="2.1"/><circle class="ln" cx="15.4" cy="14.6" r="2.1"/><path class="ln" d="M9 6.5 5.6 12.7M11 6.5l3.4 6.2M6.8 14.6h6.4"/></svg>
+        <span class="nav-txt">知识图谱</span>
       </button>
-
-      <!-- 核心主功能：作业批改 -->
-      <button class="fn-card fn-primary-item" type="button" data-route-go="workbench" data-wb-tab="hw">
-        <div class="fn-top">
-          <span class="fn-ico" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><path class="ln" d="M5.5 3.2h6.3l3.2 3.2v10.4H5.5z M11.8 3.2v3.2H15"/><path class="ln" d="m8 11.4 1.6 1.6 3.2-3.4"/></svg>
-          </span>
-          <span class="fn-txt">
-            <strong>作业批改</strong>
-            <small id="fnHwSub">放到台灯下自动批改</small>
-          </span>
-          <span class="fn-pill num" id="fnHwPill">0/4</span>
-        </div>
-        <span hidden><i id="fnHwBar"></i><span id="fnHwStat">0 / 4</span></span>
+      <button class="nav-item fn-card" type="button" data-route-go="workbench" data-wb-tab="hw">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M5 3h6.6L15 6.4V17H5z"/><path class="ln" d="m7.6 11.2 1.8 1.8 3.4-3.8"/></svg>
+        <span class="nav-txt">作业批改</span>
+        <span class="nav-val"><b class="num" id="fnHwPill">0/4</b> 页</span>
       </button>
-    </div>
+      <button class="nav-item fn-card" type="button" data-route-go="mistakes">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M16.4 10a6.4 6.4 0 1 1-2-4.6M16.6 2.8v3.4h-3.4"/><path class="ln" d="m8 8 4 4M12 8l-4 4"/></svg>
+        <span class="nav-txt">错题复习</span>
+        <span class="nav-val" id="fnMkVal"><b class="num" id="fnMkPill">0</b> 题</span>
+        <i class="nav-dot" id="railToolsAlertDot" hidden></i>
+      </button>
+      <button class="nav-item fn-card" type="button" data-route-go="vocab">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M3 5h9.5v7H7.4L4.6 14.6V12H3z"/><path class="ln" d="M15 7.4h2v6.4h-1.4v2.3l-2.6-2.3h-2.6"/></svg>
+        <span class="nav-txt">单词背诵</span>
+        <span class="nav-val"><b class="num" id="fnVocabPill">12</b> 词</span>
+      </button>
+      <button class="nav-item fn-card" type="button" data-route-go="notes">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M5.5 3H15v14H5.5zM3.8 6.2h3M3.8 10h3M3.8 13.8h3M9.4 7.4h3M9.4 10.6h3"/></svg>
+        <span class="nav-txt">笔记检查</span>
+        <span class="nav-val"><b class="num" id="fnNoteStat">73</b> 分</span>
+      </button>
+    </nav>
 
-    <!-- 次级学习工具收纳进二级折叠菜单，渐进展开不堆砌 -->
-    <details class="rail-submenu" id="railToolsMenu">
-      <summary class="rail-submenu-btn">
-        <span>专项巩固工具</span>
-        <span class="rail-sub-meta">
-          <i class="sub-alert-dot" id="railToolsAlertDot" hidden></i>
-          <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path class="ln" d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>
+    <span hidden><i id="fnHwSub"></i><i id="fnHwBar"></i><i id="fnHwStat"></i><i id="fnMkSub"></i><i id="fnMkBar"></i><i id="fnMkStat"></i><i id="fnVocabSub"></i><i id="fnVocabStat"></i><i id="fnNoteBar"></i><i id="railStreak"></i><i id="footNote"></i></span>
+
+    <button class="as-btn" id="asBtn" type="button" role="switch" aria-checked="false" data-state="off" hidden>
+      <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><rect class="ln" x="7.5" y="3" width="5" height="9" rx="2.5"/><path class="ln" d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.8V17"/></svg>
+      <span class="as-name">语音助手</span><span class="as-state" id="asState"></span><i class="as-sw" aria-hidden="true"></i>
+    </button>
+
+    <div class="rail-companion" id="railCompanion" data-companion-status="studying">
+      <div class="posture-alert-banner" id="railPhoneBanner" role="status" hidden>检测到桌上有手机 · 已先语音提醒小宇</div>
+      <div class="rc-who">
+        <span class="rc-av">宇<i class="posture-dot ok" id="railPostureDot"></i></span>
+        <span class="rc-meta">
+          <span class="rc-name"><strong id="railStudentName">小宇</strong> <span id="railStudentGrade">九年级</span></span>
+          <span class="rc-status"><span id="railLampStatus">专注学习中</span> <span class="rc-min"><b class="num" id="studyMin">0</b> 分钟</span></span>
         </span>
-      </summary>
-      <div class="rail-sub-list" role="navigation" aria-label="学习功能二级入口">
-        <button class="fn-card fn-sub-item" type="button" data-route-go="mistakes">
-          <div class="fn-top">
-            <span class="fn-txt">
-              <strong>错题复习</strong>
-              <small id="fnMkSub">暂无待复习错题</small>
-            </span>
-            <span class="fn-pill num" id="fnMkPill">0</span>
-          </div>
-          <span hidden><i id="fnMkBar"></i><span id="fnMkStat">保鲜 100%</span></span>
-        </button>
-
-        <button class="fn-card fn-sub-item" type="button" data-route-go="vocab">
-          <div class="fn-top">
-            <span class="fn-txt">
-              <strong>单词背诵</strong>
-              <small id="fnVocabSub">智能推荐 12 词</small>
-            </span>
-            <span class="fn-pill num" id="fnVocabPill">12</span>
-          </div>
-          <span hidden><span id="fnVocabStat">推荐 12 词</span></span>
-        </button>
-
-        <button class="fn-card fn-sub-item" type="button" data-route-go="notes">
-          <div class="fn-top">
-            <span class="fn-txt">
-              <strong>笔记检查</strong>
-              <small>课堂笔记结构诊断</small>
-            </span>
-            <span class="fn-pill num" id="fnNoteStat">上次 73</span>
-          </div>
-          <span hidden><i id="fnNoteBar"></i></span>
-        </button>
       </div>
-    </details>
-
-    <div class="rail-spacer"></div>
-
-    <div class="rail-posture" id="railCompanion" data-companion-status="studying">
-      <div class="posture-status">
-        <span class="posture-dot ok" id="railPostureDot"></span>
-        <span id="railLampStatus">专注学习中</span>
-        <span class="posture-min-inline"><b class="num" id="studyMin">0</b>m</span>
-        <details class="rail-ops-menu" id="railOpsMenu">
-          <summary class="posture-ctrl-btn" title="桌面监测与数据管理">设置 ▾</summary>
-          <div class="rail-ops-pop">
-            <div class="ops-stat-line">在座时长 <strong class="num" id="railSeatClock">0:00</strong> · <span data-conn-text>连接中</span></div>
-            <div class="ops-btn-row">
-              <button class="posture-ctrl-btn" id="companionVoiceBtn" type="button" aria-pressed="true">语音开</button>
-              <button class="posture-ctrl-btn" id="companionToggleBtn" type="button" aria-pressed="false">暂停</button>
-              <button class="posture-ctrl-btn clear-btn" id="clearQuestionsBtn" data-clear-questions type="button" title="清空当前已识别的作业题目与抓拍记录" disabled>清空识别</button>
-            </div>
-            <div class="posture-tags" id="railPostureTags">
-              <span class="posture-chip privacy">端侧本地监测 · 画面不出设备</span>
-            </div>
+      <div class="rc-ctrls">
+        <button class="mini" id="railPostureCamBtn" type="button" aria-pressed="false">坐姿</button>
+        <details class="wb-drop up rail-ops-menu" id="railOpsMenu">
+          <summary class="mini" aria-label="陪伴设置"><svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M3 6h7.5M14.5 6H17M3 14h2.5M9.5 14H17"/><circle class="ln" cx="12.5" cy="6" r="2"/><circle class="ln" cx="7.5" cy="14" r="2"/></svg><span class="rc-set">设置</span></summary>
+          <div class="wb-drop-pop rail-ops-pop">
+            <div class="ops-stat-line">在座 <strong class="num" id="railSeatClock">0:00</strong><span data-conn-text>连接中</span></div>
+            <video class="rail-posture-preview" id="railPosturePreview" autoplay playsinline muted hidden></video>
+            <button class="wb-drop-act" id="companionVoiceBtn" type="button" aria-pressed="true">语音开</button>
+            <button class="wb-drop-act" id="companionToggleBtn" type="button" aria-pressed="false">暂停</button>
+            <button class="wb-drop-act" id="companionCalibBtn" type="button" hidden>校准</button>
+            <a class="wb-drop-act" href="/posture" target="_blank" rel="noopener">坐姿检测页</a>
+            <button class="wb-drop-act" id="clearQuestionsBtn" data-clear-questions type="button" disabled>清空题目</button>
+            <div class="posture-tags" id="railPostureTags" hidden></div>
           </div>
         </details>
       </div>
-      <div class="posture-alert-banner" id="railPhoneBanner" hidden>检测到桌上有手机 · 已先语音提醒小宇</div>
-      <span class="proto" id="footNote" hidden></span>
     </div>
   </aside>
 
@@ -137,421 +93,103 @@
   <div class="viewport" id="viewport">
 
     <!-- 视图 1：开屏主页 · 双科总览 -->
-    <main class="view-overview" id="viewOverview" aria-label="双科总览">
+    <main class="view-overview" id="viewOverview" aria-label="首页">
       <header class="ov-header">
-        <div class="ov-greet">
-          <p class="ov-date" id="ovDateLine">11月6日 周四 · 九年级上学期 第 10 周</p>
-          <h1 class="ov-hello" id="ovGreeting">晚上好，小宇</h1>
-        </div>
-        <details class="ov-kpi-menu" id="ovKpiMenu">
-          <summary class="ov-kpi-trigger">
-            <span>学情概览 · 图谱点亮 <strong class="num" id="kpiLitBrief">74%</strong></span>
-            <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path class="ln" d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>
-          </summary>
-          <div class="ov-kpis">
-            <div class="kpi-ring-item">
-              <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
-                <circle class="kr-bg" cx="22" cy="22" r="18"/>
-                <circle class="kr-fg dark" id="kpiLitCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="29.4"/>
-              </svg>
-              <div class="kpi-meta">
-                <strong class="num" id="kpiLitVal">74%</strong>
-                <span>知识图谱点亮率</span>
-              </div>
-            </div>
-            <div class="kpi-ring-item">
-              <svg class="kpi-ring" viewBox="0 0 44 44" aria-hidden="true">
-                <circle class="kr-bg" cx="22" cy="22" r="18"/>
-                <circle class="kr-fg green" id="kpiFreshCircle" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="32.8"/>
-              </svg>
-              <div class="kpi-meta">
-                <strong class="num" id="kpiFreshVal">71%</strong>
-                <span>错题记忆保鲜度</span>
-              </div>
-            </div>
-            <div class="kpi-streak">
-              <div class="ks-num"><strong class="num" id="kpiStreakVal">23</strong><span>天</span></div>
-              <div class="ks-lbl">连续学习</div>
-            </div>
+        <h1 class="ov-hello" id="ovGreeting">晚上好，小宇</h1>
+        <p id="ovDateLine" hidden></p>
+        <div class="ov-kpis" aria-label="学习概览">
+          <div class="kpi">
+            <strong class="num" id="kpiLitVal">74%</strong><span>点亮率</span>
           </div>
-        </details>
+          <div class="kpi">
+            <strong class="num" id="kpiFreshVal">71%</strong><span>保鲜度</span>
+          </div>
+          <div class="kpi"><strong class="num" id="kpiStreakVal">23</strong><span>天连续</span></div>
+        </div>
       </header>
 
-      <section class="subject-stage" aria-label="学科卡片">
-        <!-- 01 初中数学卡片 -->
-        <article class="subj-card" id="cardMath" tabindex="0" role="button" aria-label="打开初中数学完整人教版知识图谱">
-          <span class="corner tl" aria-hidden="true"></span>
-          <span class="corner br" aria-hidden="true"></span>
-
-          <header class="sc-head">
-            <span class="sc-no num">01</span>
-            <div class="sc-titles">
-              <h2>初中数学</h2>
-              <p id="mathPublisher">人教版 · 七年级上册 — 九年级下册</p>
-            </div>
-            <span class="sc-en">Mathematics</span>
-          </header>
-
-          <div class="sc-art math-art" aria-hidden="true">
-            <svg viewBox="0 0 540 370" class="art-svg">
-              <defs>
-                <pattern id="mGridMinor" width="22" height="22" patternUnits="userSpaceOnUse">
-                  <path d="M 22 0 L 0 0 0 22" fill="none" stroke="#EFEFED" stroke-width="1"/>
-                </pattern>
-                <pattern id="mGridMajor" width="88" height="88" patternUnits="userSpaceOnUse">
-                  <rect width="88" height="88" fill="url(#mGridMinor)"/>
-                  <path d="M 88 0 L 0 0 0 88" fill="none" stroke="#E4E3DF" stroke-width="1.1"/>
-                </pattern>
-                <filter id="cardFloat" x="-10%" y="-10%" width="120%" height="125%">
-                  <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.06"/>
-                </filter>
-              </defs>
-
-              <!-- 坐标纸底纹 -->
-              <rect x="26" y="14" width="488" height="318" fill="url(#mGridMajor)"/>
-
-              <!-- 尺规作图辅助圆弧与交点标记 -->
-              <circle cx="250" cy="182" r="76" fill="none" stroke="#D2D0CA" stroke-width="1.15"/>
-              <path d="M 232 106 A 36 36 0 0 1 268 106" fill="none" stroke="#B7B5AE" stroke-width="1.1"/>
-              <path d="M 232 258 A 36 36 0 0 0 268 258" fill="none" stroke="#B7B5AE" stroke-width="1.1"/>
-              <path d="M 242 98 L 258 114 M 258 98 L 242 114" stroke="#9C9A93" stroke-width="1.15"/>
-              <path d="M 242 250 L 258 266 M 258 250 L 242 266" stroke="#9C9A93" stroke-width="1.15"/>
-
-              <!-- 对称轴 x = 1 -->
-              <line x1="250" y1="20" x2="250" y2="324" stroke="#B5B3AC" stroke-width="1.25" stroke-dasharray="5 4"/>
-
-              <!-- 坐标轴 -->
-              <line x1="42" y1="182" x2="500" y2="182" stroke="#2C2C2A" stroke-width="1.4"/>
-              <polygon points="504,182 496,178.5 496,185.5" fill="#2C2C2A"/>
-              <line x1="206" y1="322" x2="206" y2="20" stroke="#2C2C2A" stroke-width="1.4"/>
-              <polygon points="206,16 202.5,24 209.5,24" fill="#2C2C2A"/>
-
-              <!-- 坐标轴刻度 -->
-              <g stroke="#2C2C2A" stroke-width="1.1">
-                <line x1="74" y1="178" x2="74" y2="186"/>
-                <line x1="118" y1="178" x2="118" y2="186"/>
-                <line x1="162" y1="178" x2="162" y2="186"/>
-                <line x1="250" y1="178" x2="250" y2="186"/>
-                <line x1="294" y1="178" x2="294" y2="186"/>
-                <line x1="338" y1="178" x2="338" y2="186"/>
-                <line x1="382" y1="178" x2="382" y2="186"/>
-                <line x1="426" y1="178" x2="426" y2="186"/>
-                <line x1="202" y1="94" x2="210" y2="94"/>
-                <line x1="202" y1="138" x2="210" y2="138"/>
-                <line x1="202" y1="226" x2="210" y2="226"/>
-                <line x1="202" y1="270" x2="210" y2="270"/>
-                <line x1="202" y1="314" x2="210" y2="314"/>
-              </g>
-
-              <!-- 坐标刻度数字 -->
-              <g fill="#7A7974" font-size="11" font-family="Georgia, 'Times New Roman', serif" text-anchor="middle">
-                <text x="74" y="199">−3</text>
-                <text x="118" y="199">−2</text>
-                <text x="162" y="199">−1</text>
-                <text x="195" y="198" font-style="italic">O</text>
-                <text x="250" y="199">1</text>
-                <text x="294" y="199">2</text>
-                <text x="338" y="199">3</text>
-                <text x="382" y="199">4</text>
-                <text x="426" y="199">5</text>
-                <text x="193" y="98">2</text>
-                <text x="191" y="274">−2</text>
-              </g>
-              <text x="496" y="199" fill="#1F1F1F" font-size="13" font-family="Georgia, serif" font-style="italic">x</text>
-              <text x="217" y="25" fill="#1F1F1F" font-size="13" font-family="Georgia, serif" font-style="italic">y</text>
-
-              <!-- 切线几何辅助线（过 x=3 处斜率 4） -->
-              <line x1="306" y1="298" x2="394" y2="26" stroke="#7A7974" stroke-width="1" opacity="0.65"/>
-
-              <!-- 抛物线 y = x^2 - 2x - 3 精确采样路径 (scale: 1 unit = 44px, origin=(206, 182), y_svg = 182 - 44*y? 注：为视觉舒展采用 x_unit=44px, y_unit=29px，顶点(250, 298)，零点(162,182)&(338,182)，x=-2.2->(109, 26), x=4.2->(391, 26)) -->
-              <path d="M 109 20 Q 250 576 391 20" fill="none" stroke="#181817" stroke-width="2.35" stroke-linecap="round"/>
-
-              <!-- 零点高亮圆环 x1 = -1, x2 = 3 -->
-              <circle cx="162" cy="182" r="8.5" fill="#F8E38E" opacity="0.78"/>
-              <circle cx="162" cy="182" r="4.2" fill="#FFFDF5" stroke="#1F1F1F" stroke-width="1.7"/>
-              <circle cx="338" cy="182" r="8.5" fill="#F8E38E" opacity="0.78"/>
-              <circle cx="338" cy="182" r="4.2" fill="#FFFDF5" stroke="#1F1F1F" stroke-width="1.7"/>
-
-              <!-- 顶点 (1, -4) -->
-              <circle cx="250" cy="298" r="4" fill="#FFFFFF" stroke="#1F1F1F" stroke-width="1.7"/>
-
-              <!-- 零点与顶点数学标注 -->
-              <text x="128" y="220" fill="#2C2C2A" font-size="13.5" font-family="Georgia, 'Times New Roman', serif">
-                <tspan font-style="italic">x</tspan><tspan dy="3" font-size="9.5">1</tspan><tspan dy="-3"> = −1</tspan>
-              </text>
-              <text x="352" y="220" fill="#2C2C2A" font-size="13.5" font-family="Georgia, 'Times New Roman', serif">
-                <tspan font-style="italic">x</tspan><tspan dy="3" font-size="9.5">2</tspan><tspan dy="-3"> = 3</tspan>
-              </text>
-              <text x="262" y="311" fill="#2C2C2A" font-size="13.5" font-family="Georgia, 'Times New Roman', serif">(1, −4)</text>
-
-              <!-- 顶部方程铭牌 -->
-              <g>
-                <rect x="174" y="32" width="152" height="48" fill="rgba(255,255,255,0.95)" stroke="#2F2F2D" stroke-width="1"/>
-                <text x="250" y="53" text-anchor="middle" fill="#181817" font-size="15.5" font-weight="600" font-family="Georgia, 'Times New Roman', serif">
-                  <tspan font-style="italic">y</tspan> = <tspan font-style="italic">x</tspan><tspan dy="-5" font-size="10.5">2</tspan><tspan dy="5"> − 2</tspan><tspan font-style="italic">x</tspan> − 3
-                </text>
-                <text x="250" y="71" text-anchor="middle" fill="#9A9992" font-size="10.8" font-family="Georgia, 'Times New Roman', serif">
-                  (<tspan font-style="italic">x</tspan> + 1)(<tspan font-style="italic">x</tspan> − 3) = 0 · Δ = 16
-                </text>
-              </g>
-
-              <!-- 底部直尺刻度装饰 -->
-              <g transform="translate(86, 342)" stroke="#B5B3AC" fill="#9E9C95" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
-                <line x1="0" y1="0" x2="360" y2="0" stroke-width="1"/>
-                <path d="M0,0v9 M36,0v9 M72,0v9 M108,0v9 M144,0v9 M180,0v9 M216,0v9 M252,0v9 M288,0v9 M324,0v9 M360,0v9" stroke-width="1"/>
-                <path d="M18,0v5 M54,0v5 M90,0v5 M126,0v5 M162,0v5 M198,0v5 M234,0v5 M270,0v5 M306,0v5 M342,0v5" stroke-width="0.8"/>
-                <text x="0" y="19" text-anchor="middle" stroke="none">0</text>
-                <text x="72" y="19" text-anchor="middle" stroke="none">2</text>
-                <text x="144" y="19" text-anchor="middle" stroke="none">4</text>
-                <text x="216" y="19" text-anchor="middle" stroke="none">6</text>
-                <text x="288" y="19" text-anchor="middle" stroke="none">8</text>
-                <text x="360" y="19" text-anchor="middle" stroke="none">10</text>
-              </g>
-            </svg>
-          </div>
-
-          <footer class="sc-foot">
-            <div class="sc-now">
-              <span class="now-badge"><i></i>正在学</span>
-              <strong id="mathCurrentTitle">九年级上册 · 第二十一章 一元二次方程</strong>
-            </div>
-            <p class="sc-sub" id="mathCurrentSub">学到 21.2.3 因式分解法 · 本章掌握 74%</p>
-
-            <div class="sc-prog-row">
-              <span class="sp-lbl">知识图谱点亮</span>
-              <span class="sp-track"><i id="mathProgBar" style="width:70%"></i></span>
-              <strong class="sp-pct num" id="mathProgPct">70%</strong>
-            </div>
-
-            <div class="sc-bottom">
-              <span class="sc-count num" id="mathLitCount">64 / 92 节已点亮</span>
-              <span class="sc-cta">查看学习路线图 <span aria-hidden="true">→</span></span>
-            </div>
+      <section class="subject-stage" aria-label="学科">
+        <article class="cover cover-math" id="cardMath" tabindex="0" role="button" aria-label="初中数学知识图谱">
+          <header class="cv-head"><h2>初中数学</h2><strong class="cv-pct num" id="mathProgPct">70%</strong></header>
+          <p id="mathPublisher" hidden></p>
+          <!-- y = x² − 2x − 3：横 64、纵 32 为一格单位，原点 (236,180)；二次贝塞尔与抛物线严格重合 -->
+          <svg class="cv-art" viewBox="78 0 444 372" aria-hidden="true">
+            <path class="ax" d="M80 180H524M516 175l8 5-8 5M236 356V8M231 16l5-8 5 8"/>
+            <path class="cu" d="M111.2 29.5Q300 586.5 488.8 29.5"/>
+            <g class="pt"><circle cx="172" cy="180" r="5"/><circle cx="428" cy="180" r="5"/><circle cx="300" cy="308" r="5"/></g>
+            <g class="art-tx" font-size="24">
+              <text x="156" y="212" text-anchor="end">−1</text><text x="446" y="212">3</text><text x="300" y="344" text-anchor="middle">(1, −4)</text>
+              <text x="514" y="208" font-style="italic" font-size="22">x</text><text x="212" y="24" font-style="italic" font-size="22">y</text>
+            </g>
+          </svg>
+          <footer class="cv-foot">
+            <strong id="mathCurrentTitle">九年级上册 · 第二十一章 一元二次方程</strong><span class="num" id="mathLitCount">64 / 92</span>
+            <span class="cv-track"><i id="mathProgBar" style="width:70%"></i></span>
           </footer>
+          <p id="mathCurrentSub" hidden></p>
         </article>
 
-        <!-- 02 初中英语卡片 -->
-        <article class="subj-card" id="cardEn" tabindex="0" role="button" aria-label="打开初中英语完整人教版知识图谱">
-          <span class="corner tl" aria-hidden="true"></span>
-          <span class="corner br" aria-hidden="true"></span>
-
-          <header class="sc-head">
-            <span class="sc-no num">02</span>
-            <div class="sc-titles">
-              <h2>初中英语</h2>
-              <p id="enPublisher">人教版 Go for it! · 七年级上册 — 九年级全一册</p>
-            </div>
-            <span class="sc-en">English</span>
-          </header>
-
-          <div class="sc-art en-art" aria-hidden="true">
-            <svg viewBox="0 0 540 370" class="art-svg">
-              <defs>
-                <filter id="lexCardShadow" x="-8%" y="-6%" width="118%" height="118%">
-                  <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#181814" flood-opacity="0.06"/>
-                </filter>
-              </defs>
-
-              <!-- 叠层卡片与右侧词典索引签 A F K P U Z -->
-              <rect x="48" y="14" width="424" height="328" fill="#FAF9F6" stroke="#E4E3DD" stroke-width="1"/>
-              <g font-size="9.5" font-family="Georgia, 'Times New Roman', serif" fill="#8C8A82" text-anchor="middle">
-                <rect x="478" y="46" width="22" height="26" fill="#F6F5F2" stroke="#E4E3DD"/>
-                <text x="489" y="63">A</text>
-                <rect x="478" y="96" width="22" height="26" fill="#F6F5F2" stroke="#E4E3DD"/>
-                <text x="489" y="113">F</text>
-                <rect x="478" y="146" width="22" height="26" fill="#F6F5F2" stroke="#E4E3DD"/>
-                <text x="489" y="163">K</text>
-                <rect x="478" y="196" width="22" height="26" fill="#F6F5F2" stroke="#E4E3DD"/>
-                <text x="489" y="213">P</text>
-                <rect x="478" y="246" width="22" height="26" fill="#F6DF8B" stroke="#D2B650"/>
-                <text x="489" y="263" fill="#1F1F1F" font-weight="600">U</text>
-                <rect x="478" y="296" width="22" height="26" fill="#F6F5F2" stroke="#E4E3DD"/>
-                <text x="489" y="313">Z</text>
-              </g>
-
-              <!-- 主词法与句法解析卡面 -->
-              <rect x="38" y="22" width="440" height="332" fill="#FFFFFF" stroke="#DFDED8" stroke-width="1"/>
-
-              <!-- 四线三格排版基准线：ascender / x-height / baseline / descender -->
-              <line x1="56" y1="62" x2="458" y2="62" stroke="#CFCdc6" stroke-width="1" stroke-dasharray="4 3"/>
-              <rect x="56" y="88" width="352" height="54" fill="#FBF0BE" opacity="0.72"/>
-              <line x1="56" y1="88" x2="458" y2="88" stroke="#BFBDBA" stroke-width="1"/>
-              <line x1="56" y1="142" x2="458" y2="142" stroke="#5A5955" stroke-width="1.2"/>
-              <line x1="56" y1="170" x2="458" y2="170" stroke="#CFCdc6" stroke-width="1" stroke-dasharray="4 3"/>
-
-              <!-- 字体度量标注 -->
-              <g fill="#9A9890" font-size="9.5" font-family="Georgia, 'Times New Roman', serif" text-anchor="end">
-                <text x="456" y="58">ascender</text>
-                <text x="456" y="84">x-height</text>
-                <text x="456" y="138">baseline</text>
-                <text x="456" y="166">descender</text>
-              </g>
-              <!-- x-height 尺寸线 -->
-              <line x1="396" y1="89" x2="396" y2="141" stroke="#8C8A82" stroke-width="0.9"/>
-              <polygon points="396,88 393.8,93 398.2,93" fill="#8C8A82"/>
-              <polygon points="396,142 393.8,137 398.2,137" fill="#8C8A82"/>
-              <text x="403" y="118" fill="#8C8A82" font-size="9.5" font-family="Georgia, serif" font-style="italic">.448 em</text>
-
-              <!-- 主题词 glass 衬线大字 -->
-              <text x="68" y="141" fill="#181817" font-size="92" font-family="Georgia, 'Times New Roman', Times, serif" letter-spacing="-1.5">glass</text>
-
-              <!-- 词条释义与声波纹 -->
-              <text x="68" y="189" fill="#6E6D68" font-size="11.5" font-family="Georgia, 'PingFang SC', 'Noto Sans SC', serif">
-                glass · <tspan font-style="italic">n.</tspan> 玻璃 · made of glass · 九全 Unit 5
-              </text>
-
-              <!-- 语音朗读波形条 -->
-              <g stroke="#B8B6AE" stroke-width="1.35" stroke-linecap="round" transform="translate(68, 208)">
-                <line x1="0" y1="-3" x2="0" y2="3"/><line x1="6" y1="-5" x2="6" y2="5"/><line x1="12" y1="-2" x2="12" y2="2"/>
-                <line x1="18" y1="-7" x2="18" y2="7" stroke="#5C5B57"/><line x1="24" y1="-4" x2="24" y2="4"/><line x1="30" y1="-9" x2="30" y2="9" stroke="#3E3D3A"/>
-                <line x1="36" y1="-5" x2="36" y2="5"/><line x1="42" y1="-3" x2="42" y2="3"/><line x1="48" y1="-6" x2="48" y2="6"/>
-                <line x1="54" y1="-2" x2="54" y2="2"/><line x1="60" y1="-8" x2="60" y2="8" stroke="#5C5B57"/><line x1="66" y1="-4" x2="66" y2="4"/>
-                <line x1="72" y1="-3" x2="72" y2="3"/><line x1="78" y1="-7" x2="78" y2="7"/><line x1="84" y1="-5" x2="84" y2="5"/>
-                <line x1="90" y1="-2" x2="90" y2="2"/><line x1="96" y1="-6" x2="96" y2="6"/><line x1="102" y1="-9" x2="102" y2="9" stroke="#3E3D3A"/>
-                <line x1="108" y1="-4" x2="108" y2="4"/><line x1="114" y1="-3" x2="114" y2="3"/><line x1="120" y1="-6" x2="120" y2="6"/>
-                <line x1="126" y1="-2" x2="126" y2="2"/><line x1="132" y1="-5" x2="132" y2="5"/><line x1="138" y1="-8" x2="138" y2="8" stroke="#5C5B57"/>
-                <line x1="144" y1="-3" x2="144" y2="3"/><line x1="150" y1="-4" x2="150" y2="4"/><line x1="156" y1="-7" x2="156" y2="7"/>
-                <line x1="162" y1="-3" x2="162" y2="3"/><line x1="168" y1="-5" x2="168" y2="5"/><line x1="174" y1="-2" x2="174" y2="2"/>
-                <line x1="180" y1="-6" x2="180" y2="6"/><line x1="186" y1="-8" x2="186" y2="8" stroke="#5C5B57"/><line x1="192" y1="-4" x2="192" y2="4"/>
-                <line x1="198" y1="-3" x2="198" y2="3"/><line x1="204" y1="-6" x2="204" y2="6"/><line x1="210" y1="-2" x2="210" y2="2"/>
-                <line x1="216" y1="-7" x2="216" y2="7"/><line x1="222" y1="-4" x2="222" y2="4"/><line x1="228" y1="-3" x2="228" y2="3"/>
-                <line x1="234" y1="-8" x2="234" y2="8" stroke="#5C5B57"/><line x1="240" y1="-5" x2="240" y2="5"/><line x1="246" y1="-2" x2="246" y2="2"/>
-                <line x1="252" y1="-6" x2="252" y2="6"/><line x1="258" y1="-4" x2="258" y2="4"/><line x1="264" y1="-7" x2="264" y2="7"/>
-                <line x1="270" y1="-3" x2="270" y2="3"/><line x1="276" y1="-5" x2="276" y2="5"/><line x1="282" y1="-2" x2="282" y2="2"/>
-                <line x1="288" y1="-7" x2="288" y2="7" stroke="#5C5B57"/><line x1="294" y1="-4" x2="294" y2="4"/><line x1="300" y1="-3" x2="300" y2="3"/>
-                <line x1="306" y1="-6" x2="306" y2="6"/><line x1="312" y1="-2" x2="312" y2="2"/><line x1="318" y1="-5" x2="318" y2="5"/>
-                <line x1="324" y1="-8" x2="324" y2="8"/><line x1="330" y1="-3" x2="330" y2="3"/><line x1="336" y1="-4" x2="336" y2="4"/>
-                <line x1="342" y1="-6" x2="342" y2="6"/><line x1="348" y1="-2" x2="348" y2="2"/><line x1="354" y1="-4" x2="354" y2="4"/>
-              </g>
-
-              <!-- 句法树：S · 主从复合句 -> 主将从现 -->
-              <text x="256" y="233" text-anchor="middle" fill="#454543" font-size="11" font-family="'PingFang SC', 'Noto Sans SC', sans-serif">S · 主从复合句</text>
-              <line x1="256" y1="240" x2="156" y2="282" stroke="#2C2C2A" stroke-width="1.35"/>
-              <line x1="256" y1="240" x2="356" y2="282" stroke="#2C2C2A" stroke-width="1.35"/>
-              <circle cx="256" cy="240" r="3" fill="#1F1F1F"/>
-              <circle cx="156" cy="282" r="3.2" fill="#FFFFFF" stroke="#1F1F1F" stroke-width="1.4"/>
-              <circle cx="356" cy="282" r="3.2" fill="#FFFFFF" stroke="#1F1F1F" stroke-width="1.4"/>
-
-              <text x="145" y="284" text-anchor="end" fill="#6E6D68" font-size="11">从句</text>
-              <text x="367" y="284" text-anchor="start" fill="#6E6D68" font-size="11">主句</text>
-
-              <!-- 主将从现中框与虚线关联 -->
-              <line x1="159" y1="282" x2="226" y2="274" stroke="#B5B3AC" stroke-width="1" stroke-dasharray="3 2"/>
-              <line x1="286" y1="274" x2="353" y2="282" stroke="#B5B3AC" stroke-width="1" stroke-dasharray="3 2"/>
-              <rect x="226" y="262" width="60" height="21" fill="#FFFFFF" stroke="#5A5955" stroke-width="1"/>
-              <text x="256" y="276" text-anchor="middle" fill="#1F1F1F" font-size="10.8" font-weight="600">主将从现</text>
-
-              <!-- 从句/主句投射连线 -->
-              <line x1="156" y1="285" x2="104" y2="323" stroke="#BDBBB4" stroke-width="0.9"/>
-              <line x1="156" y1="285" x2="146" y2="323" stroke="#BDBBB4" stroke-width="0.9"/>
-              <line x1="356" y1="285" x2="262" y2="323" stroke="#BDBBB4" stroke-width="0.9"/>
-              <line x1="356" y1="285" x2="312" y2="323" stroke="#BDBBB4" stroke-width="0.9"/>
-              <line x1="356" y1="285" x2="386" y2="323" stroke="#BDBBB4" stroke-width="0.9"/>
-
-              <text x="150" y="311" fill="#8E8C84" font-size="9.5">一般现在时</text>
-              <text x="294" y="311" fill="#8E8C84" font-size="9.5">一般将来时</text>
-
-              <!-- 例句高亮与双下划线 -->
-              <rect x="113" y="324" width="38" height="16" fill="#F9E596" opacity="0.85"/>
-              <text x="76" y="337" fill="#1F1F1F" font-size="15.5" font-family="Georgia, 'Times New Roman', serif">
-                If it rains tomorrow,
-              </text>
-              <text x="252" y="337" fill="#1F1F1F" font-size="15.5" font-family="Georgia, 'Times New Roman', serif">
-                we will stay at home.
-              </text>
-              <line x1="277" y1="341" x2="340" y2="341" stroke="#2C2C2A" stroke-width="1.2"/>
-              <line x1="277" y1="344" x2="340" y2="344" stroke="#2C2C2A" stroke-width="0.8"/>
-            </svg>
-          </div>
-
-          <footer class="sc-foot">
-            <div class="sc-now">
-              <span class="now-badge"><i></i>正在学</span>
-              <strong id="enCurrentTitle">九年级全一册 · Unit 5</strong>
-            </div>
-            <p class="sc-sub" id="enCurrentSub">What are the shirts made of? · 被动语态</p>
-
-            <div class="sc-prog-row">
-              <span class="sp-lbl">知识图谱点亮</span>
-              <span class="sp-track"><i id="enProgBar" style="width:80%"></i></span>
-              <strong class="sp-pct num" id="enProgPct">80%</strong>
-            </div>
-
-            <div class="sc-bottom">
-              <span class="sc-count num" id="enLitCount">45 / 58 单元 · 词汇 1,240 / 1,600</span>
-              <span class="sc-cta">查看学习路线图 <span aria-hidden="true">→</span></span>
-            </div>
+        <article class="cover cover-en" id="cardEn" tabindex="0" role="button" aria-label="初中英语知识图谱">
+          <header class="cv-head"><h2>初中英语</h2><strong class="cv-pct num" id="enProgPct">80%</strong></header>
+          <p id="enPublisher" hidden></p>
+          <!-- 四线三格：间距 64，单词写在格里 -->
+          <svg class="cv-art" viewBox="78 0 444 372" aria-hidden="true">
+            <path class="ax" d="M80 90H520M80 154H520M80 218H520M80 282H520"/>
+            <text class="art-tx big" x="300" y="218" text-anchor="middle" font-size="143">glass</text>
+          </svg>
+          <footer class="cv-foot">
+            <strong id="enCurrentTitle">九年级全一册 · Unit 5</strong><span class="num" id="enLitCount">45 / 58</span>
+            <span class="cv-track"><i id="enProgBar" style="width:80%"></i></span>
           </footer>
+          <p id="enCurrentSub" hidden></p>
         </article>
       </section>
 
-      <!-- 底部台灯语音轻提示胶囊 -->
-      <div class="lamp-pill" id="lampPill" role="status" aria-live="polite">
-        <span class="lp-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="lp-role">台灯</span>
-        <span class="lp-text" id="lampPillText">晚上好，小宇。今晚先看数学第21章因式分解法，还是把作业放到台灯下批改？</span>
-        <button class="lp-close" id="lampPillClose" type="button" aria-label="收起提示">×</button>
+      <div class="lamp-pill" id="lampPill" role="status" aria-live="polite" hidden>
+        <span class="lp-text" id="lampPillText"></span>
+        <button class="lp-close" id="lampPillClose" type="button" aria-label="收起">×</button>
       </div>
     </main>
 
-    <!-- 视图 2：人教版学科知识图谱二级页面（网状大节点 + 二级小节/细化知识点 + 三套可选样式） -->
+    <!-- 视图 2：学科知识图谱 -->
     <section class="view-graph" id="viewGraph" aria-label="学科知识图谱" hidden>
-      <header class="kg-topbar">
-        <button class="kg-back" id="kgBack" type="button">
-          <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-          <span>总览</span>
-        </button>
-        <button class="kg-return-hw" id="kgReturnHw" type="button" hidden>← 返回刚才批改题</button>
-
-        <div class="kg-head-main">
-          <div class="kg-subj-switch" role="tablist" aria-label="切换学科图谱">
-            <button type="button" role="tab" data-kg-subj="math" aria-selected="true">01 数学</button>
-            <button type="button" role="tab" data-kg-subj="en" aria-selected="false">02 英语</button>
-          </div>
-          <span class="kg-anchor-chip" id="kgAnchorChip"></span>
-          <span class="kg-pub" id="kgPublisher" hidden>人教版</span>
+      <header class="page-bar kg-topbar">
+        <button class="icon-btn page-back" id="kgBack" type="button" aria-label="返回首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
+        <button class="mini kg-return-hw" id="kgReturnHw" type="button" hidden>← 返回错题</button>
+        <div class="seg kg-subj-switch" role="tablist" aria-label="切换学科">
+          <button type="button" role="tab" data-kg-subj="math" aria-selected="true">数学</button>
+          <button type="button" role="tab" data-kg-subj="en" aria-selected="false">英语</button>
         </div>
+        <nav class="seg kg-term-bar" id="kgTermBar" role="tablist" aria-label="切换册次">
+          <button type="button" role="tab" data-kg-term="7a" aria-selected="false" aria-label="七年级上册">七上</button>
+          <button type="button" role="tab" data-kg-term="7b" aria-selected="false" aria-label="七年级下册">七下</button>
+          <button type="button" role="tab" data-kg-term="8a" aria-selected="false" aria-label="八年级上册">八上</button>
+          <button type="button" role="tab" data-kg-term="8b" aria-selected="false" aria-label="八年级下册">八下</button>
+          <button type="button" role="tab" data-kg-term="9a" aria-selected="true" aria-label="九年级上册">九上</button>
+          <button type="button" role="tab" data-kg-term="9b" aria-selected="false" aria-label="九年级下册">九下</button>
+        </nav>
+        <span class="kg-anchor-chip" id="kgAnchorChip"></span>
+        <span id="kgPublisher" hidden></span>
 
         <div class="kg-head-right">
-          <div class="kg-style-switch" id="kgStyleSwitch" role="group" aria-label="知识图谱样式选择">
-            <button type="button" data-kg-style="net" aria-pressed="true" title="全景网状拓扑连接 + 点击大节点展开卫星小节">样式一 · 星网拓扑</button>
-            <button type="button" data-kg-style="lane" aria-pressed="false" title="三大知识域脉络网 + 点击大节点原地展开小节与考点">样式二 · 脉络泳道</button>
-            <button type="button" data-kg-style="radial" aria-pressed="false" title="前后置中心脑图 + 大节点→小节→细化点三级树">样式三 · 聚焦脑图</button>
+          <div class="seg" id="kgStyleSwitch" role="group" aria-label="布局样式" hidden>
+            <button type="button" data-kg-style="net" aria-pressed="false">星网</button>
+            <button type="button" data-kg-style="lane" aria-pressed="false">泳道</button>
+            <button type="button" data-kg-style="radial" aria-pressed="true">脑图</button>
           </div>
-
-          <!-- 次级筛选、搜索、全章表与图例收纳进二级菜单 -->
-          <details class="kg-more-menu" id="kgMoreMenu">
-            <summary class="kg-more-btn">筛选与查找 ▾</summary>
-            <div class="kg-more-pop">
-              <div class="kg-search-box">
-                <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="ln" cx="9" cy="9" r="5.2"/><path class="ln" d="m13 13 3.6 3.6"/></svg>
-                <input type="search" id="kgSearch" placeholder="搜索大节点、小节、公式或语法…" aria-label="搜索知识点">
-              </div>
-              <div class="kg-pop-row">
-                <span class="kg-pop-lbl">辅助视图</span>
-                <div class="kg-mode-switch" id="kgModeSwitch" role="group" aria-label="图谱视角">
-                  <button type="button" data-kg-mode="map" aria-pressed="true">网状图谱</button>
-                  <button type="button" data-kg-mode="syllabus" aria-pressed="false">教材全章目录</button>
-                </div>
-              </div>
-              <div class="kg-pop-row">
-                <span class="kg-pop-lbl">册别范围</span>
-                <div class="kg-book-tabs" id="kgBookTabs" role="tablist" aria-label="按册筛选"></div>
-              </div>
-              <div class="kg-legend">
-                <span><i class="lg mastered"></i>已掌握</span>
-                <span><i class="lg learning"></i>正在学</span>
-                <span><i class="lg next"></i>待解锁</span>
-                <span><i class="lg locked"></i>未学</span>
-              </div>
-            </div>
-          </details>
+          <div class="seg" id="kgModeSwitch" role="group" aria-label="图谱视角">
+            <button type="button" data-kg-mode="map" aria-pressed="true">图谱</button>
+            <button type="button" data-kg-mode="syllabus" aria-pressed="false">目录</button>
+          </div>
+          <label class="kg-search-box">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="ln" cx="9" cy="9" r="5.2"/><path class="ln" d="m13 13 3.6 3.6"/></svg>
+            <input type="search" id="kgSearch" placeholder="搜索知识点" aria-label="搜索知识点">
+          </label>
         </div>
       </header>
 
       <div class="kg-banner" id="kgBanner" hidden></div>
 
-      <!-- 图谱主体 + 按需滑出的右侧二级知识点详情抽屉 -->
       <div class="kg-workspace" id="kgWorkspace">
         <div class="kg-canvas-wrap" id="kgCanvasWrap">
           <div class="kg-canvas" id="kgCanvas"></div>
@@ -560,98 +198,79 @@
       </div>
     </section>
 
-    <!-- 视图 3：二级功能学习页面（笔记检查 / 单词背诵 / 错题复习） -->
+    <!-- 视图 3：二级功能学习页面 -->
     <section class="view-feature" id="viewFeature" aria-label="学习工具页" hidden>
-      <header class="kg-topbar">
-        <button class="kg-back" type="button" data-route-go="overview">
-          <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-          <span>总览</span>
-        </button>
-        <h2 class="vf-title" id="vfTitle">单词背诵</h2>
+      <header class="page-bar">
+        <button class="icon-btn page-back" type="button" data-route-go="overview" aria-label="返回首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
+        <h1 class="vf-title" id="vfTitle">单词背诵</h1>
       </header>
       <div class="vf-body" id="vfBody"></div>
     </section>
 
-    <!-- 视图 4：识别与AI批改二级工作台 -->
+    <!-- 视图 4：作业批改工作台 -->
     <div class="app" id="app" data-pane="cam" hidden>
-      <!-- 窄屏头部 -->
       <header class="mhead">
-        <button class="icon-btn" type="button" data-route-go="overview" aria-label="返回双科总览"><svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
+        <button class="icon-btn" type="button" data-route-go="overview" aria-label="返回总览"><svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
         <span class="app-name">作业批改</span>
         <span class="kdot" data-conn-dot></span><span class="kst" data-conn-text>连接中</span>
         <span class="mright"><span class="tc num" data-clock></span></span>
       </header>
 
-      <!-- 左栏：识别出的题（精简顶栏，次要视图与清空收纳至二级菜单） -->
-      <aside class="side" aria-label="识别出来的题">
+      <aside class="side" aria-label="题目列表">
         <div class="side-top">
-          <button class="wb-back-btn" type="button" data-route-go="overview" title="返回双科总览">
-            <svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg>
-            <span>总览</span>
-          </button>
-          <span class="sp"></span>
-          <details class="wb-drop" id="sideViewMenu">
-            <summary class="mini">视图与操作 ▾</summary>
-            <div class="wb-drop-pop">
-              <nav class="nav" aria-label="视图">
-                <button data-view="hw" aria-current="page"><svg viewBox="0 0 20 20"><path class="ln" d="M5 3.5h7l3 3v10H5z M12 3.5v3h3 M7.5 10h5 M7.5 13h3.5"/></svg>今晚作业<span class="cnt" id="cntHw"></span></button>
-                <button data-view="mistakes"><svg viewBox="0 0 20 20"><path class="ln" d="M4 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 0-1.5-1.5H4zM16 4.5h-4.5A1.5 1.5 0 0 0 10 6v10a1.5 1.5 0 0 1 1.5-1.5H16z"/></svg>本场错题<span class="cnt" id="cntMk"></span></button>
-                <button data-view="report"><svg viewBox="0 0 20 20"><path class="ln" d="M4 16V4 M4 16h12 M7.5 13v-3 M10.5 13V7 M13.5 13V9"/></svg>学情统计</button>
-              </nav>
-              <div class="wb-drop-sep"></div>
-              <button class="posture-ctrl-btn clear-btn wb-drop-act" id="wbClearQuestionsBtn" data-clear-questions type="button" title="清空当前已识别的作业题目与抓拍记录" disabled>清空当前识别题目</button>
-            </div>
-          </details>
+          <nav class="seg nav" aria-label="视图">
+            <button type="button" data-view="hw" aria-current="page">作业<span class="cnt" id="cntHw"></span></button>
+            <button type="button" data-view="mistakes">错题<span class="cnt" id="cntMk"></span></button>
+            <button type="button" data-view="report">统计</button>
+          </nav>
         </div>
-        <div class="kid" hidden><span class="kav">台</span><span>学习台灯</span><span class="kdot" data-conn-dot></span><span class="kst" data-conn-text>连接中</span></div>
         <div class="side-body" id="sideBody"></div>
-        <div class="side-foot">
-          <span>点选错题可直达知识点或举一反三练习</span>
-        </div>
+        <div class="side-foot"><button class="side-all" id="wbClearQuestionsBtn" data-clear-questions type="button" disabled>清空题目</button></div>
       </aside>
 
-      <!-- 中栏：书桌画面（单行清爽顶栏，低频上传/自动识别/录制收纳进二级菜单） -->
       <section class="main" aria-label="书桌画面">
         <div class="bar">
           <span class="live-dot" id="liveDot" aria-hidden="true"></span>
-          <span class="ttl" id="camTitle">书桌画面 <span>· LIVE</span></span>
+          <span class="ttl" id="camTitle">书桌画面</span>
           <span class="rt">
             <span class="stab" id="stab" hidden><span class="ring"></span><span id="stabT"></span></span>
             <button class="mini" id="btnView" type="button" hidden></button>
-            <button class="mini" id="btnGrade" type="button" hidden>批改本页</button>
+            <button class="mini" id="btnGrade" type="button" hidden>批改</button>
+            <select class="mini cam-select" id="usbCamSelect" aria-label="选择 USB 摄像头" hidden></select>
+            <button class="mini" id="btnUsbCam" type="button" aria-pressed="false">USB 相机</button>
             <input type="file" id="fileInject" accept="image/jpeg,image/png,image/webp" hidden>
-            <button class="mini on" id="btnCapture" type="button" title="立即抓拍并批改">抓拍批改</button>
+            <button class="mini on" id="btnCapture" type="button">抓拍</button>
             <details class="wb-drop right" id="camMoreMenu">
               <summary class="mini">更多 ▾</summary>
               <div class="wb-drop-pop wide" id="captureTools">
-                <button class="wb-drop-act" id="btnUpload" type="button" title="上传任意试卷照片（含未预设模板）">上传试卷照片批改…</button>
+                <button class="wb-drop-act" id="btnUsbRotate" type="button" hidden>旋转画面：0°</button>
+                <button class="wb-drop-act" id="btnUsbRefresh" type="button" hidden>刷新摄像头列表</button>
+                <button class="wb-drop-act" id="btnUpload" type="button">上传图片</button>
                 <button class="wb-drop-act" id="btnAutoCapture" type="button" aria-pressed="true">自动识别：开</button>
-                <div class="wb-drop-note" id="autoCaptureState" role="status">等待检测状态…</div>
+                <div class="wb-drop-note" id="autoCaptureState" role="status" hidden></div>
                 <button class="wb-drop-act" id="btnRecord" type="button" hidden>录制样本</button>
-                <button class="wb-drop-act" id="btnRecordMark" type="button" hidden>标记已放稳</button>
-                <div class="wb-drop-note" id="recordState" role="status"></div>
+                <button class="wb-drop-act" id="btnRecordMark" type="button" hidden>标记放稳</button>
+                <div class="wb-drop-note" id="recordState" role="status" hidden></div>
               </div>
             </details>
             <span class="tc num hide-md hide-sm" data-clock hidden></span>
           </span>
         </div>
         <details class="recordings-panel" id="recordingsPanel" hidden>
-          <summary>临时采集 · 已录样本</summary>
-          <p>只录摄像头画面，不录音；每段最长60秒。建议从空桌开始，放下并保持静止。</p>
-          <label>场景备注 <input id="recordLabel" maxlength="100" placeholder="例如：缓慢放下、翻页、阴影"></label>
-          <button class="mini" id="btnRefreshRecordings" type="button">刷新列表</button>
+          <summary>采集样本</summary>
+          <label>备注 <input id="recordLabel" maxlength="100"></label>
+          <button class="mini" id="btnRefreshRecordings" type="button">刷新</button>
           <div id="recordingList"></div>
         </details>
         <div class="stage">
-          <div class="cam" id="cam" role="img" aria-label="台灯俯拍书桌画面">
+          <div class="cam" id="cam" role="img" aria-label="书桌画面">
             <img class="live" id="live" alt="" decoding="async">
+            <video class="live live-usb" id="liveUsb" autoplay playsinline muted hidden></video>
             <div class="sheet" id="sheet" hidden>
               <img id="still" alt="定格抓拍" decoding="async">
               <svg class="ovl" id="ovl" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
             </div>
-            <div class="vig"></div>
-            <!-- 错题旁联动弹出卡：展示关联知识点与一键举一反三练习 -->
-            <div class="stage-kp-pop" id="stageKpPop" role="region" aria-label="错题关联知识点与巩固入口" hidden></div>
+            <div class="stage-kp-pop" id="stageKpPop" role="region" aria-label="错题知识点" hidden></div>
             <div class="cam-badge" id="camBadge" hidden><span class="ring"></span><span id="camBadgeT"></span></div>
             <div class="cam-msg" id="camMsg" hidden></div>
             <div class="cap" id="cap" hidden><span class="who" id="capWho">小宇</span><span class="t" id="capT"></span></div>
@@ -659,26 +278,26 @@
         </div>
       </section>
 
-      <!-- 右栏：AI 解析 -->
       <aside class="panel" aria-label="AI解析">
         <div class="p-head">
-          <button class="icon-btn" id="back" aria-label="返回台灯动态" disabled><svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
-          <span class="av" aria-hidden="true"><svg viewBox="0 0 16 16"><circle class="ln" cx="8" cy="8" r="3.6" style="stroke-width:1.6"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/></svg></span>
-          <span class="p-title" id="pTitle">台灯动态</span>
-          <span class="p-meta" id="pMeta">台灯 · 实时</span>
+          <button class="icon-btn" id="back" aria-label="返回" disabled><svg viewBox="0 0 20 20"><path class="ln" d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></button>
+          <span class="p-title" id="pTitle">动态</span>
+          <span id="pMeta" hidden></span>
+          <span class="p-badge" id="pBadge" hidden></span>
         </div>
         <div class="p-body" id="pBody"></div>
         <div class="composer-wrap">
+          <div class="quick-asks" id="quickAsks" hidden></div>
           <div class="composer" id="composer">
-            <div class="c-text"><textarea class="c-in" id="ask" rows="1" placeholder="有疑问随时输入或语音提问…" aria-label="向AI学伴提问" enterkeyhint="send"></textarea><div class="c-voice" id="cVoice" hidden></div></div>
+            <div class="c-text"><textarea class="c-in" id="ask" rows="1" placeholder="提问…" aria-label="提问" enterkeyhint="send"></textarea><div class="c-voice" id="cVoice" hidden></div></div>
             <div class="c-row">
               <details class="wb-drop up" id="vmodeDrop">
-                <summary class="mini vmode-sum">语音模式 ▾</summary>
+                <summary class="mini vmode-sum">语音 ▾</summary>
                 <div class="wb-drop-pop">
                   <span class="seg seg-col" role="group" aria-label="语音模式" id="vmode">
-                    <button type="button" data-mode="vad" aria-pressed="false" title="免提：自动检测说话，可随时打断">免提对话</button>
-                    <button type="button" data-mode="ptt" aria-pressed="false" title="按住麦克风说话">按住说话</button>
-                    <button type="button" data-mode="off" aria-pressed="false" title="关闭语音输入">关闭语音</button>
+                    <button type="button" data-mode="vad" aria-pressed="false">免提</button>
+                    <button type="button" data-mode="ptt" aria-pressed="false">按住说</button>
+                    <button type="button" data-mode="off" aria-pressed="false">关闭</button>
                   </span>
                 </div>
               </details>
@@ -702,18 +321,19 @@
 
   </div>
 </div>
-<div class="receipt-modal" id="receiptModal" role="dialog" aria-modal="true" aria-label="变式练习小票预览" hidden>
+<div class="receipt-modal" id="receiptModal" role="dialog" aria-modal="true" aria-label="变式练习小票" hidden>
   <div class="receipt-dialog">
     <div class="receipt-modal-bar">
-      <span class="receipt-modal-title">变式练习小票预览</span>
+      <span class="receipt-modal-title">变式练习小票</span>
       <span class="receipt-modal-actions">
-        <button type="button" class="mini on" id="btnReceiptBrowserPrint">浏览器打印</button>
+        <button type="button" class="mini on" id="btnReceiptBrowserPrint">打印</button>
         <button type="button" class="mini" id="btnReceiptClose">关闭</button>
       </span>
     </div>
     <div class="receipt-paper" id="receiptModalBody"></div>
   </div>
 </div>
+<div class="as-talk" id="asTalk" role="status" aria-live="polite" hidden><p class="as-q" id="asQ"></p><div class="as-a" id="asA"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><i></i><span id="toastT"></span></div>
 </body>
 </html>

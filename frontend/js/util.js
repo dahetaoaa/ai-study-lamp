@@ -7,12 +7,31 @@ export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const RM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-export const NARROW = window.matchMedia('(max-width:900px)');
+export const NARROW = window.matchMedia('(max-width:1080px)');
 
 export const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 隐私模式 */ } },
 };
+
+/** 不可恢复的操作用两步确认：第一次点击变为“确认…”，3 秒内再次点击才返回 true。 */
+export function confirmTap(btn, label) {
+  if (btn.dataset.armed) {
+    clearTimeout(Number(btn.dataset.armed));
+    disarm(btn);
+    return true;
+  }
+  btn.dataset.label = btn.textContent;
+  btn.textContent = label;
+  btn.classList.add('danger-armed');
+  btn.dataset.armed = String(setTimeout(() => disarm(btn), 3000));
+  return false;
+}
+function disarm(btn) {
+  delete btn.dataset.armed;
+  btn.textContent = btn.dataset.label;
+  btn.classList.remove('danger-armed');
+}
 
 export const pad2 = (n) => String(n).padStart(2, '0');
 export function hms(d = new Date(), sec = true) {

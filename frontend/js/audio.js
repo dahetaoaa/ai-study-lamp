@@ -12,10 +12,12 @@ export function micSupport() {
 }
 
 export class AudioEngine {
-  constructor({ onPlayback, onMicFrame, onNeedGesture }) {
+  constructor({ onPlayback, onMicFrame, onNeedGesture, onRunning, onMicLost }) {
     this.onPlayback = onPlayback;
     this.onMicFrame = onMicFrame;
     this.onNeedGesture = onNeedGesture;
+    this.onRunning = onRunning;
+    this.onMicLost = onMicLost;
     this.ctx = null;
     this.out = null; // 播放增益（duck）
     this.sources = new Set();
@@ -28,6 +30,7 @@ export class AudioEngine {
     this.idleTimer = 0;
     this.gestureWarned = false;
     this.mic = null;
+    this.micStarting = null;
     this.workletReady = null;
   }
 
@@ -40,6 +43,7 @@ export class AudioEngine {
     this.out = this.ctx.createGain();
     this.out.gain.value = 1;
     this.out.connect(this.ctx.destination);
+    this.ctx.onstatechange = () => this.onRunning?.(this.running);
     return this.ctx;
   }
 
@@ -158,12 +162,17 @@ export class AudioEngine {
   }
 
   /* ---------- 麦克风 ---------- */
-  async startMic() {
-    if (this.mic) return;
+  /** 进页自动收音与用户点击可能同时触发，只打开一次。 */
+  startMic() {
+    if (this.mic) return Promise.resolve();
+    if (!this.micStarting) this.micStarting = this.openMic().finally(() => { this.micStarting = null; });
+    return this.micStarting;
+  }
+
+  async openMic() {
     const sup = micSupport();
     if (sup !== 'ok') throw Object.assign(new Error(sup), { code: sup });
     const ctx = this.ensureCtx();
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
     if (!this.workletReady) this.workletReady = ctx.audioWorklet.addModule(new URL('./audio-worklet.js', import.meta.url));
     await this.workletReady;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -178,6 +187,9 @@ export class AudioEngine {
     node.connect(sink);
     sink.connect(ctx.destination);
     this.mic = { stream, src, node, sink };
+    stream.getAudioTracks()[0].onended = () => { this.stopMic(); this.onMicLost?.(); };
+    // 没有用户手势时 resume() 会一直挂起，不能等待它；取得麦克风后多数浏览器允许直接恢复。
+    this.unlock();
   }
 
   stopMic() {

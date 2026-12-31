@@ -24,22 +24,22 @@ const CHECK_STATUS_LABEL = {
 };
 
 const CAM_REASON_TEXT = {
-  paused: '自动抓拍已暂停 · 可点击“立即抓拍”手动拍照',
-  no_camera: '未检测到本地摄像头 · 可点击“上传笔记”导入图片检查',
+  paused: '自动抓拍已关闭',
+  no_camera: '未检测到摄像头，可上传图片',
   camera_stalled: '摄像头画面暂未刷新，请检查设备连接',
-  no_paper: '请将笔记本平铺在台灯下，放稳后自动拍照检查',
-  waiting_paper: '请将笔记本平铺在台灯下，放稳后自动拍照检查',
+  no_paper: '把笔记平放到台灯下，放稳后自动抓拍',
+  waiting_paper: '把笔记平放到台灯下，放稳后自动抓拍',
   hand_present: '检测到手部在纸面上，请移开手后自动抓拍',
   moving: '纸张移动中，请保持笔记静止…',
   settling: '画面稳定中，即将自动拍照…',
   blurry: '画面略模糊，请保持纸面平整清晰',
-  incomplete_page: '笔记本未完全入镜，请放正纸张',
+  incomplete_page: '笔记本未完全入镜，请将纸张完整放入画面',
   low_content: '未检测到清晰笔记内容，请调整纸张位置',
   scene_changed: '检测到翻页，请放稳后自动抓拍…',
   ready: '已放稳，正在触发自动抓拍…',
-  locked: '已锁定当前页 · 翻页或补充笔记后会自动重新抓拍',
+  locked: '本页已检查，翻页后自动抓拍',
   duplicate: '与已检查页面一致，已直接复用结果',
-  already_captured: '当前页已检查 · 翻页后自动抓拍新笔记',
+  already_captured: '本页已检查，翻页后自动抓拍',
   unmatched: '请将笔记正对镜头并保持清晰',
   starting: '正在连接台灯摄像头…',
   detector_error: '自动检测异常，可点击“立即抓拍”手动检查',
@@ -84,6 +84,8 @@ export function createNotesView(app) {
   function releaseLiveStream() {
     const img = $('#notesLiveImg');
     if (img && img.getAttribute('src')) img.setAttribute('src', '');
+    const usbVideo = $('#notesLiveUsb');
+    if (usbVideo) app.usbCam?.detachVideo(usbVideo);
   }
 
   function setActive(on) {
@@ -103,7 +105,7 @@ export function createNotesView(app) {
     if (c.stability === 'settling' && typeof c.progress === 'number') {
       return `画面稳定中 ${Math.round(c.progress * 100)}%，即将自动拍照…`;
     }
-    return CAM_REASON_TEXT[reason] || '请将笔记本平铺在台灯下，放稳后自动拍照检查';
+    return CAM_REASON_TEXT[reason] || '把笔记平放到台灯下，放稳后自动抓拍';
   }
 
   function updateStatusOnly() {
@@ -112,7 +114,7 @@ export function createNotesView(app) {
     if (el) el.textContent = cameraStatusText();
     const prog = $('#notesStabFill');
     if (prog) {
-      const pct = S.cam?.stability === 'settling' ? Math.round((S.cam.progress || 0) * 100) : S.cam?.stability === 'locked' ? 100 : 0;
+      const pct = S.cam?.stability === 'settling' ? Math.round((S.cam.progress || 0) * 100) : 0;
       prog.style.width = `${pct}%`;
     }
   }
@@ -125,11 +127,23 @@ export function createNotesView(app) {
     const note = currentNote();
     const showLive = viewLive || !note || !note.image_url;
     const liveImg = $('#notesLiveImg');
+    const usbVideo = $('#notesLiveUsb');
     const stillImg = $('#notesStillImg');
     const badge = $('#notesStageBadge');
     if (!liveImg || !stillImg) return;
 
-    if (showLive) {
+    const usbActive = Boolean(app.usbCam?.isActive());
+    if (showLive && usbActive && usbVideo) {
+      if (liveImg.getAttribute('src')) liveImg.setAttribute('src', '');
+      liveImg.hidden = true;
+      stillImg.hidden = true;
+      usbVideo.hidden = false;
+      app.usbCam.attachVideo(usbVideo, usbVideo.parentElement);
+    } else if (showLive) {
+      if (usbVideo) {
+        usbVideo.hidden = true;
+        app.usbCam?.detachVideo(usbVideo);
+      }
       stillImg.hidden = true;
       liveImg.hidden = false;
       if (liveImg.getAttribute('src') !== app.liveSrc) {
@@ -138,6 +152,10 @@ export function createNotesView(app) {
     } else {
       if (liveImg.getAttribute('src')) liveImg.setAttribute('src', '');
       liveImg.hidden = true;
+      if (usbVideo) {
+        usbVideo.hidden = true;
+        app.usbCam?.detachVideo(usbVideo);
+      }
       stillImg.hidden = false;
       const src = note.image_url.replace(/^\//, '');
       if (stillImg.getAttribute('src') !== src) stillImg.src = src;
@@ -153,6 +171,37 @@ export function createNotesView(app) {
     }
   }
 
+  function syncUsbControls() {
+    if (!active || !app.usbCam) return;
+    const st = app.usbCam.state();
+    const btn = $('#notesBtnUsbCam');
+    if (btn) {
+      btn.disabled = st.starting;
+      btn.textContent = st.starting ? '连接中…' : st.active ? '关闭 USB' : 'USB 相机';
+      btn.classList.toggle('on', st.active);
+      btn.setAttribute('aria-pressed', String(st.active));
+    }
+    const sel = $('#notesUsbCamSelect');
+    if (sel) {
+      const show = st.active && st.devices.length > 0;
+      sel.hidden = !show;
+      if (show) {
+        sel.innerHTML = st.devices
+          .map((d) => `<option value="${esc(d.deviceId)}"${d.deviceId === st.deviceId ? ' selected' : ''}>${esc(d.label)}</option>`)
+          .join('');
+        if (st.deviceId) sel.value = st.deviceId;
+      }
+    }
+    const rotBtn = $('#notesBtnUsbRotate');
+    if (rotBtn) {
+      rotBtn.hidden = !st.active;
+      rotBtn.textContent = `旋转 ${st.rotation}°`;
+    }
+    const capBtn = $('#notesBtnCapture');
+    if (capBtn) capBtn.disabled = Boolean(st.capturing);
+    syncMedia();
+  }
+
   function renderReport(note) {
     const tplName = note?.template_name || template.name;
     const maxScore = note?.max_score || template.max_score || 100;
@@ -162,28 +211,20 @@ export function createNotesView(app) {
       headHTML = `
         <div class="notes-score-card idle">
           <div class="nsc-left">
-            <span class="nsc-eyebrow">预设模板 · ${esc(tplName)}</span>
-            <h3 class="nsc-topic">等待放入课堂笔记</h3>
-            <p class="nsc-sum">把笔记本平铺在台灯下保持静止，系统会自动抓拍、OCR 提取正文，并严格对照下方 5 项固定模板检查完整度与打分。</p>
-          </div>
-          <div class="nsc-score-box">
-            <strong class="num">--</strong>
-            <span>满分 ${maxScore}</span>
+            <h3 class="nsc-topic" title="${esc(tplName)}">等待放入课堂笔记</h3>
           </div>
         </div>
       `;
     } else if (note.status === 'ocr' || note.status === 'evaluating') {
-      const stageText = note.status === 'ocr' ? '步骤 1/2 · 正在识别笔记正文…' : '步骤 2/2 · 正在对照预设笔记模板评估打分…';
+      const stageText = note.status === 'ocr' ? '正在识别笔记…' : '正在核对打分…';
       headHTML = `
         <div class="notes-score-card busy">
           <div class="nsc-left">
-            <span class="nsc-eyebrow">${esc(tplName)} · ${esc(note.ts || '')}</span>
-            <h3 class="nsc-topic">${esc(stageText)}</h3>
-            <p class="nsc-sum">${note.status === 'ocr' ? '正在进行纸面校正与手写/印刷文字提取，请稍候。' : '正文已提取，Qwen 正在逐项核对笔记完整度并生成优化意见。'}</p>
+            <h3 class="nsc-topic" title="${esc(tplName)}">${esc(stageText)}</h3>
           </div>
           <div class="nsc-score-box">
             <strong class="num">…</strong>
-            <span>评估中</span>
+            <span>/ ${maxScore}</span>
           </div>
         </div>
       `;
@@ -191,13 +232,8 @@ export function createNotesView(app) {
       headHTML = `
         <div class="notes-score-card fail">
           <div class="nsc-left">
-            <span class="nsc-eyebrow">${esc(tplName)} · 检查失败</span>
             <h3 class="nsc-topic">${esc(note.error_message || '笔记识别或评估失败')}</h3>
-            <p class="nsc-sum">请调整笔记本位置与光线，点击上方“立即抓拍”重试。</p>
-          </div>
-          <div class="nsc-score-box">
-            <strong class="num">!</strong>
-            <span>待重试</span>
+            <p class="nsc-sum">调整位置与光线后重新抓拍</p>
           </div>
         </div>
       `;
@@ -213,13 +249,12 @@ export function createNotesView(app) {
       headHTML = `
         <div class="notes-score-card done">
           <div class="nsc-left">
-            <span class="nsc-eyebrow">${esc(tplName)}${timingParts ? ' · ' + esc(timingParts) : ''}</span>
-            <h3 class="nsc-topic">${esc(note.detected_topic || '课堂笔记')}</h3>
+            <h3 class="nsc-topic" title="${esc(tplName)}${timingParts ? ' · ' + esc(timingParts) : ''}">${esc(note.detected_topic || '课堂笔记')}</h3>
             <p class="nsc-sum">${esc(note.completeness_summary || '')}</p>
           </div>
           <div class="nsc-score-box ${gCls}">
             <strong class="num">${score}</strong>
-            <span>/ ${maxScore} · ${esc(grade)}</span>
+            <span>/ ${maxScore} ${esc(grade)}</span>
           </div>
         </div>
       `;
@@ -239,25 +274,21 @@ export function createNotesView(app) {
 
     const checksHTML = `
       <div class="notes-blk">
-        <div class="notes-blk-h">
-          <span>固定笔记模板完整度核对（5 项）</span>
-          <span class="muted">满分 ${maxScore} 分</span>
-        </div>
         <div class="notes-tpl-list">
-          ${checks.map((c, idx) => {
+          ${checks.map((c) => {
             const st = c.status || 'pending';
-            const stLbl = CHECK_STATUS_LABEL[st] || '待检查';
-            const scoreStr = c.score === null || c.score === undefined ? `满分 ${c.max_score}` : `${c.score} / ${c.max_score}`;
+            const stLbl = CHECK_STATUS_LABEL[st] || '';
+            const scoreStr = c.score === null || c.score === undefined ? `${c.max_score} 分` : `${c.score} / ${c.max_score}`;
             return `
               <div class="ntpl-row st-${esc(st)}">
                 <div class="ntpl-head">
-                  <span class="ntpl-no num">0${idx + 1}</span>
                   <strong class="ntpl-name">${esc(c.name)}</strong>
                   <span class="ntpl-pill st-${esc(st)}">${esc(stLbl)}</span>
                   <span class="ntpl-sc num">${esc(scoreStr)}</span>
                 </div>
+                <span class="ntpl-bar"><i style="width:${c.score ? Math.round((c.score / Math.max(1, c.max_score)) * 100) : 0}%"></i></span>
                 <p class="ntpl-find">${esc(c.finding || '')}</p>
-                ${c.suggestion && st !== 'complete' ? `<p class="ntpl-sugg">建议：${esc(c.suggestion)}</p>` : ''}
+                ${c.suggestion && st !== 'complete' ? `<p class="ntpl-sugg">${esc(c.suggestion)}</p>` : ''}
               </div>
             `;
           }).join('')}
@@ -271,10 +302,7 @@ export function createNotesView(app) {
       const suggestions = Array.isArray(note.suggestions) ? note.suggestions.filter(Boolean) : [];
       suggHTML = `
         <div class="notes-blk">
-          <div class="notes-blk-h">
-            <span>优化意见</span>
-            ${missing.length ? `<span class="muted">待补 ${missing.length} 项</span>` : '<span class="muted">要素齐全</span>'}
-          </div>
+          <h3 class="notes-blk-h">优化意见</h3>
           ${missing.length ? `<div class="notes-missing">${missing.map((m) => `<span class="nm-chip">${esc(m)}</span>`).join('')}</div>` : ''}
           <ol class="notes-sugg-list">
             ${suggestions.map((s) => `<li>${esc(s)}</li>`).join('')}
@@ -297,14 +325,19 @@ export function createNotesView(app) {
 
     const historyHTML = history.length
       ? `<div class="notes-hist">
-          <span class="nh-lbl">本次检查（${history.length}）</span>
           ${history.map((n, i) => {
             const activeChip = note && n.note_id === note.note_id && !showLive;
             const sc = n.status === 'done' ? `${n.score}分` : n.status === 'failed' ? '失败' : '检查中';
-            return `<button type="button" class="nh-btn${activeChip ? ' active' : ''}" data-note-select="${esc(n.note_id)}">#${i + 1} ${esc(n.ts || '')} · ${esc(sc)}</button>`;
+            return `<button type="button" class="nh-btn${activeChip ? ' active' : ''}" data-note-select="${esc(n.note_id)}">${esc((n.ts || `第 ${i + 1} 张`).slice(0, 5))} ${esc(sc)}</button>`;
           }).join('')}
         </div>`
       : '';
+
+    const usbSt = app.usbCam ? app.usbCam.state() : null;
+    const usbActive = Boolean(usbSt?.active);
+    const usbOptions = (usbSt?.devices || [])
+      .map((d) => `<option value="${esc(d.deviceId)}"${d.deviceId === usbSt.deviceId ? ' selected' : ''}>${esc(d.label)}</option>`)
+      .join('');
 
     body.innerHTML = `
       <div class="notes-ws">
@@ -312,10 +345,13 @@ export function createNotesView(app) {
           <button type="button" class="mini${autoOn ? ' on' : ''}" id="notesBtnAuto" aria-pressed="${autoOn}">自动抓拍：${autoOn ? '开' : '关'}</button>
           <span class="notes-cam-status" id="notesCamStatus" role="status">${esc(cameraStatusText())}</span>
           <span class="sp"></span>
+          <select class="mini cam-select" id="notesUsbCamSelect" aria-label="选择 USB 摄像头"${usbActive && usbSt?.devices?.length ? '' : ' hidden'}>${usbOptions}</select>
+          <button type="button" class="mini" id="notesBtnUsbRotate"${usbActive ? '' : ' hidden'}>旋转 ${usbSt?.rotation || 0}°</button>
+          <button type="button" class="mini${usbActive ? ' on' : ''}" id="notesBtnUsbCam" aria-pressed="${usbActive}"${usbSt?.starting ? ' disabled' : ''}>${usbSt?.starting ? '连接中…' : usbActive ? '关闭 USB' : 'USB 相机'}</button>
           ${note ? `<button type="button" class="mini" id="notesBtnToggleView">${showLive ? '查看抓拍图' : '切回实时画面'}</button>` : ''}
           <input type="file" id="notesFileUpload" accept="image/jpeg,image/png,image/webp" hidden>
           <button type="button" class="mini" id="notesBtnUpload"${uploading ? ' disabled' : ''}>${uploading ? '上传中…' : '上传笔记'}</button>
-          <button type="button" class="mini on" id="notesBtnCapture">立即抓拍</button>
+          <button type="button" class="mini on" id="notesBtnCapture"${usbSt?.capturing ? ' disabled' : ''}>立即抓拍</button>
         </div>
         <div class="notes-stab-bar"><i id="notesStabFill" style="width:0%"></i></div>
 
@@ -323,13 +359,12 @@ export function createNotesView(app) {
           <div class="notes-col-left">
             <div class="notes-stage">
               <div class="notes-stage-head">
-                <span class="notes-dot${showLive ? ' live' : ''}"></span>
-                <span>${showLive ? '台灯摄像头 · 实时画面' : `笔记定格抓拍 · ${esc(note?.ts || '')}`}</span>
-                <span class="sp"></span>
-                <span class="muted">${showLive ? '放下笔记保持静止即自动拍照' : esc(note?.source === 'auto' ? '自动抓拍' : note?.source === 'upload' ? '图片上传' : '手动抓拍')}</span>
+                <span class="notes-dot${showLive ? ' is-live' : ''}"></span>
+                <span id="notesStageTitle">${showLive ? (usbActive ? esc(usbSt.deviceLabel || 'USB 摄像头') : '实时画面') : `抓拍 ${esc(note?.ts || '')}`}</span>
               </div>
               <div class="notes-media">
                 <img id="notesLiveImg" alt="台灯实时画面" decoding="async" hidden>
+                <video id="notesLiveUsb" class="notes-live-usb" autoplay playsinline muted hidden></video>
                 <img id="notesStillImg" alt="笔记抓拍图" decoding="async" hidden>
                 <div class="notes-stage-badge" id="notesStageBadge" hidden></div>
               </div>
@@ -366,8 +401,33 @@ export function createNotesView(app) {
 
     const btnCap = root.querySelector('#notesBtnCapture');
     btnCap?.addEventListener('click', () => {
-      viewLive = false;
-      app.send({ type: 'notes.capture' });
+      if (app.usbCam?.isActive()) {
+        app.usbCam.captureNow({ target: 'notes' });
+      } else {
+        viewLive = false;
+        app.send({ type: 'notes.capture' });
+      }
+    });
+
+    const btnUsb = root.querySelector('#notesBtnUsbCam');
+    btnUsb?.addEventListener('click', async () => {
+      if (!app.usbCam) return;
+      if (!app.usbCam.isActive()) viewLive = true;
+      await app.usbCam.toggle();
+      render();
+    });
+
+    const selUsb = root.querySelector('#notesUsbCamSelect');
+    selUsb?.addEventListener('change', async () => {
+      if (!app.usbCam || !selUsb.value) return;
+      await app.usbCam.selectDevice(selUsb.value);
+      render();
+    });
+
+    const btnRot = root.querySelector('#notesBtnUsbRotate');
+    btnRot?.addEventListener('click', () => {
+      app.usbCam?.rotate();
+      syncUsbControls();
     });
 
     const fileInput = root.querySelector('#notesFileUpload');
@@ -424,6 +484,7 @@ export function createNotesView(app) {
     render,
     onEvent,
     onCameraState: updateStatusOnly,
+    onUsbCameraChange: syncUsbControls,
     isActive: () => active,
   };
 }

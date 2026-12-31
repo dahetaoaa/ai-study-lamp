@@ -37,9 +37,28 @@ from app.vision.companion import CompanionMonitor
 from app.vision.cropper import crop_answers
 from app.vision.matcher import project, quad
 from app.vision.page_ocr import PageOCRClient, freeform_fingerprint_from_warped
-from app.vision.paper_rectify import rectify_paper
+from app.vision.paper_rectify import enhance_rectified_for_display, rectify_paper
 from app.vision.stability import DetectionConfig
 from app.vision.streaming_pipeline import FreeformPrefetcher
+
+
+def _prepare_display_image(image, match, pre_rectified):
+    """生成供前端 UI 展示的拉正锐化作业图及对应标注投影矩阵。"""
+    if pre_rectified is not None and pre_rectified[0] is not None and pre_rectified[0].size:
+        display_img = enhance_rectified_for_display(pre_rectified[0])
+        return display_img, np.eye(3, dtype=np.float64), True
+    if match is not None and getattr(match, "homography", None) is not None:
+        page = match.template.page
+        pw, ph = int(page["width_px"]), int(page["height_px"])
+        if pw > 0 and ph > 0:
+            try:
+                inv_h = np.linalg.inv(np.asarray(match.homography, dtype=np.float64))
+                warped = cv2.warpPerspective(image, inv_h, (pw, ph), borderValue=(255, 255, 255))
+                display_img = enhance_rectified_for_display(warped)
+                return display_img, np.eye(3, dtype=np.float64), True
+            except (np.linalg.LinAlgError, cv2.error):
+                pass
+    return image, None, False
 
 
 def _extract_page_kwargs(extract_fn, pre_rect, on_partial):
@@ -177,6 +196,8 @@ class Engine:
 
             threads = self.session.data.get("threads") or {}
             self.session.data["threads"] = {"all": list(threads.get("all") or [])}
+            if threads.get("assistant"):
+                self.session.data["threads"]["assistant"] = list(threads["assistant"])
 
             variants = self.session.data.get("variants")
             if isinstance(variants, dict) and cleared_q_uids:
@@ -215,12 +236,14 @@ class Engine:
             try:
                 enabled = self.session.data["mode"]["auto_capture"]
                 seq, frame_ts, frame = await asyncio.to_thread(self.camera.latest_packet)
+                cam_backend = self.camera.backend
+                stall_limit = 3.0 if cam_backend == "browser" else 1.0
                 capture, match = None, None
                 if not enabled:
                     state = {"stability": "idle", "reason": "paused", "progress": 0}
-                elif self.camera.backend == "mock" and self.settings.camera_backend != "mock":
+                elif cam_backend == "mock" and self.settings.camera_backend != "mock":
                     state = {"stability": "idle", "reason": "no_camera", "progress": 0}
-                elif not frame_ts or start - frame_ts > 1:
+                elif not frame_ts or start - frame_ts > stall_limit:
                     state = {"stability": "idle", "reason": "camera_stalled", "progress": 0}
                 elif seq != last_seq:
                     is_notes = self.session.data["mode"].get("capture_target") == "notes"
@@ -240,9 +263,9 @@ class Engine:
                     log.info("自动抓拍状态：%s", state)
 
                 comp_camera_ok = not (
-                    (self.camera.backend == "mock" and self.settings.camera_backend != "mock")
+                    (cam_backend == "mock" and self.settings.camera_backend != "mock")
                     or not frame_ts
-                    or start - frame_ts > 1
+                    or start - frame_ts > stall_limit
                 )
                 prev_companion = self.companion.state_payload()
                 prev_comp_status = prev_companion["status"]
@@ -284,7 +307,9 @@ class Engine:
                         await self.session.emit({"type": "recording.state", **recording})
                 if start - last_emit >= 0.2:
                     await self.session.emit({
-                        "type": "camera.state", "status": "mock" if self.camera.backend == "mock" else "streaming",
+                        "type": "camera.state",
+                        "status": "mock" if cam_backend == "mock" else "streaming",
+                        "backend": cam_backend,
                         **self.detection_state,
                     })
                     last_emit = start
@@ -344,18 +369,24 @@ class Engine:
                     if grade and old_id not in self.tasks and (not old["grade_started"] or result.get("error_uids")):
                         old["grade_started"] = False
                         self.spawn(old_id, self.grade(old_id))
-                    h, w = old["image"].shape[:2]
+                    w, h = old.get("display_size") or (old["image"].shape[1], old["image"].shape[0])
                     return {"capture_id": old_id, "image_url": f"/api/captures/{old_id}.jpg",
                             "width": w, "height": h, "reused": True}
-            ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 94])
+            display_image, display_homography, is_rectified_display = await asyncio.to_thread(
+                _prepare_display_image, image, match, pre_rectified
+            )
+            ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", display_image, [cv2.IMWRITE_JPEG_QUALITY, 94])
             if not ok:
                 raise ValueError("图像编码失败")
             capture_id = "cap_" + uuid4().hex[:16]
-            height, width = image.shape[:2]
+            height, width = display_image.shape[:2]
             url = f"/api/captures/{capture_id}.jpg"
             cap = {
                 "image": image,
                 "jpeg": encoded.tobytes(),
+                "display_size": (width, height),
+                "display_homography": display_homography,
+                "rectified_display": is_rectified_display,
                 "match": match,
                 "freeform": match is None and bool(getattr(self.settings, "freeform_ocr_enabled", True)),
                 "fingerprint": fingerprint,
@@ -385,6 +416,7 @@ class Engine:
                     "image_width": width,
                     "image_height": height,
                     "ts": time.strftime("%H:%M:%S"),
+                    "captured_at": time.time(),
                     "source": source,
                 }
             )
@@ -464,11 +496,22 @@ class Engine:
                     enriched_qs.append(q)
                 page["questions"] = enriched_qs
                 cap["timings_ms"]["bank_hits"] = bank_hits
-            height, width = cap["image"].shape[:2]
+            display_w, display_h_px = cap.get("display_size") or (cap["image"].shape[1], cap["image"].shape[0])
+            display_h = cap.get("display_homography")
+            if display_h is not None:
+                pw, ph = max(1, int(page["width_px"])), max(1, int(page["height_px"]))
+                if pw != display_w or ph != display_h_px:
+                    proj_h = np.diag([display_w / pw, display_h_px / ph, 1.0]).astype(np.float64)
+                else:
+                    proj_h = display_h
+            else:
+                proj_h = match.homography
+            cap["projection_homography"] = proj_h
+            width, height = display_w, display_h_px
             items = []
             for q in page["questions"]:
-                geometry = annotation_geometry(q, match.homography, page["width_px"], page["height_px"])
-                q_quad = project(quad(q["bbox"]), match.homography)
+                geometry = annotation_geometry(q, proj_h, page["width_px"], page["height_px"])
+                q_quad = project(quad(q["bbox"]), proj_h)
                 pts = np.array(q_quad)
                 low, high = pts.min(axis=0), pts.max(axis=0)
                 uid = q["id"]
@@ -503,7 +546,7 @@ class Engine:
                         ],
                         **geometry,
                         "answer_quads": [
-                            project(quad(a["bbox"]), match.homography) for a in q.get("answer_areas", [])
+                            project(quad(a["bbox"]), proj_h) for a in q.get("answer_areas", [])
                         ],
                     }
                 )
@@ -519,8 +562,8 @@ class Engine:
                     "page_no": page["page_no"],
                     "image_width": width,
                     "image_height": height,
-                    "homography": match.homography.tolist(),
-                    "page_quad": project(quad([0, 0, page["width_px"], page["height_px"]]), match.homography),
+                    "homography": proj_h.tolist(),
+                    "page_quad": project(quad([0, 0, page["width_px"], page["height_px"]]), proj_h),
                     "questions": items,
                 }
             )
@@ -737,8 +780,11 @@ class Engine:
         if cap.get("match") and "primary_area_index" in crop:
             match = cap["match"]
             page = match.template.page
+            proj_h = cap.get("projection_homography")
+            if proj_h is None:
+                proj_h = match.homography
             item.update(annotation_geometry(
-                question, match.homography, page["width_px"], page["height_px"],
+                question, proj_h, page["width_px"], page["height_px"],
                 crop.get("primary_area_index", 0), crop.get("ink_bbox"),
             ))
         question = {**question, "passage": item.get("passage", "")}
@@ -1076,7 +1122,7 @@ class Engine:
                     cur_status = self.session.data["notes"].get(old_id, {}).get("status")
                     if cur_status == "failed" and old_id not in self.note_tasks:
                         self.spawn_note(old_id, self._process_note(old_id))
-                    h, w = old["image"].shape[:2]
+                    w, h = old.get("display_size") or (old["image"].shape[1], old["image"].shape[0])
                     return {
                         "note_id": old_id,
                         "image_url": f"/api/notes/{old_id}.jpg",
@@ -1085,15 +1131,19 @@ class Engine:
                         "reused": True,
                     }
 
-            ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 94])
+            display_image, _, _ = await asyncio.to_thread(
+                _prepare_display_image, image, None, pre_rectified
+            )
+            ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", display_image, [cv2.IMWRITE_JPEG_QUALITY, 94])
             if not ok:
                 raise ValueError("图像编码失败")
             note_id = "note_" + uuid4().hex[:14]
-            height, width = image.shape[:2]
+            height, width = display_image.shape[:2]
             url = f"/api/notes/{note_id}.jpg"
             self.note_captures[note_id] = {
                 "image": image,
                 "jpeg": encoded.tobytes(),
+                "display_size": (width, height),
                 "fingerprint": fingerprint,
                 "pre_rectified": pre_rectified,
                 "started": started,
@@ -1114,6 +1164,7 @@ class Engine:
                     "image_width": width,
                     "image_height": height,
                     "ts": time.strftime("%H:%M:%S"),
+                    "captured_at": time.time(),
                     "source": source,
                     "status": "ocr",
                     "ocr_text": "",

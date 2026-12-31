@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 线上三vLLM常驻编排（单张 RTX 4090D 24GB 实测共存）：
-# 8001 手写识别 Qwen3.5-2B + 8002 整页OCR定位 PaddleOCR-VL-1.6 + 8003 语音识别 Qwen3-ASR-1.7B + 8000 FastAPI(含VoxCPM2 TTS)
+# 8001 手写识别 Qwen3.5-2B + 8002 整页OCR定位 PaddleOCR-VL-1.8 + 8003 语音识别 Qwen3-ASR-1.7B + 8000 FastAPI(含VoxCPM2 TTS)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEFAULT_VLLM="vllm"; [ -x "$ROOT/.venv-vllm/bin/vllm" ] && DEFAULT_VLLM="$ROOT/.venv-vllm/bin/vllm"
@@ -10,7 +10,7 @@ ASR_VLLM_BIN="${ASR_VLLM_BIN:-$DEFAULT_VLLM}"
 UV_BIN="${UV_BIN:-$(command -v uv || echo "$HOME/.local/bin/uv")}"
 local_or() { [ -d "$ROOT/models/$1" ] && echo "$ROOT/models/$1" || echo "$2"; }
 HWR_MODEL_PATH="${HWR_MODEL_PATH:-$(local_or Qwen3.5-2B Qwen/Qwen3.5-2B)}"
-OCR_MODEL_PATH="${OCR_MODEL_PATH:-$(local_or PaddleOCR-VL-1.6 PaddlePaddle/PaddleOCR-VL-1.6)}"
+OCR_MODEL_PATH="${OCR_MODEL_PATH:-$(local_or PaddleOCR-VL-1.8 PaddlePaddle/PaddleOCR-VL-1.8)}"
 ASR_MODEL_PATH="${ASR_MODEL_PATH:-$(local_or Qwen3-ASR-1.7B Qwen/Qwen3-ASR-1.7B)}"
 TTS_PROVIDER="${TTS_PROVIDER:-voxcpm2}"
 if [ "$TTS_PROVIDER" = "voxcpm2" ]; then
@@ -71,9 +71,9 @@ echo '启动手写识别 Qwen3.5-2B (FP8 + MTP)……'
 pids+=("$!")
 wait_ready "${pids[0]}" "http://127.0.0.1:$HWR_PORT/health" '手写识别服务'
 
-echo '启动整页OCR与Spotting定位 PaddleOCR-VL-1.6 (FP8)……'
+echo '启动整页OCR与Spotting定位 PaddleOCR-VL-1.8 (FP8)……'
 "$OCR_VLLM_BIN" serve "$OCR_MODEL_PATH" \
-  --served-model-name PaddleOCR-VL-1.6 --host 127.0.0.1 --port "$OCR_PORT" \
+  --served-model-name PaddleOCR-VL-1.8 --host 127.0.0.1 --port "$OCR_PORT" \
   --max-model-len 4096 --max-num-seqs 4 --max-num-batched-tokens 4096 \
   --quantization fp8_per_tensor \
   --no-enable-prefix-caching --mm-processor-cache-gb 0 \
@@ -92,7 +92,7 @@ wait_ready "${pids[2]}" "http://127.0.0.1:$ASR_PORT/health" '语音识别服务'
 
 # 显式覆盖Mac .env中的云端HWR、OCR与CPU语音选项，但不改文件。
 export HWR_BASE_URL="http://127.0.0.1:$HWR_PORT/v1" HWR_MODEL=Qwen3.5-2B
-export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.6
+export OCR_BASE_URL="http://127.0.0.1:$OCR_PORT/v1" OCR_MODEL=PaddleOCR-VL-1.8
 export FREEFORM_ONLY="${FREEFORM_ONLY:-true}"
 export QUESTION_BANK_ENABLED="${QUESTION_BANK_ENABLED:-true}"
 export HWR_API_KEY='' STT_PROVIDER=qwen3_asr STT_MODEL=Qwen3-ASR-1.7B

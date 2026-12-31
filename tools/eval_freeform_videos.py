@@ -325,7 +325,7 @@ async def main():
             fixture_template=None,
             freeform_ocr_enabled=True,
             ocr_base_url="http://127.0.0.1:8002/v1",
-            ocr_model="PaddleOCR-VL-1.6",
+            ocr_model="PaddleOCR-VL-1.8",
             hwr_base_url="http://127.0.0.1:8001/v1",
             hwr_model="Qwen3.5-2B",
             hwr_api_key="",

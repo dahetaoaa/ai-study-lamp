@@ -734,4 +734,15 @@ def test_clipped_left_margin_english_listening_questions_split_cleanly():
     assert qs[2]["options"] == ["A. Some drinks.", "B. Some books.", "C. Some fruit."]
 
 
+def test_cloze_qno_matches_latex_underline_from_paddleocr_vl_18():
+    from app.vision.freeform_segmenter import _find_cloze_qno_span, _sub_cloze_qno
+
+    line = r'ground. $\underline{40}$ unforgettable experience! Feel $\underline{ 42 }$ now and $43$.'
+    span = _find_cloze_qno_span(line, "40")
+    assert span is not None and line[span[0] : span[1]] == r"$\underline{40}$"
+    assert _sub_cloze_qno(line, "40", "__40__").startswith("ground. __40__ unforgettable")
+    assert _sub_cloze_qno(line, "42", "__42__").find("Feel __42__ now") > 0
+    assert _sub_cloze_qno(line, "43", "__43__").endswith("and __43__.")
+
+
 

@@ -38,10 +38,40 @@ STATUS_LABELS: dict[str, str] = {
     "studying": "专注学习中",
     "idle_pen": "停笔思考中",
     "phone_detected": "检测到手机",
+    "posture_alert": "坐姿不良",
     "away": "暂时离座",
     "no_camera": "未接入摄像头",
     "paused": "陪伴监测已暂停",
 }
+
+POSTURE_VOICE_PRIORITY: tuple[str, ...] = (
+    "too_close",
+    "head_down",
+    "slouching",
+    "head_tilt",
+    "uneven_shoulders",
+    "chin_rest",
+)
+
+POSTURE_VOICE_REMINDERS: dict[str, str] = {
+    "too_close": "小宇，眼睛离书本太近啦，稍微坐直抬起头保护眼睛哦。",
+    "head_down": "小宇，头低得有点久啦，抬抬头挺直背再继续写吧。",
+    "slouching": "小宇，背有点弯啦，挺直腰背坐端正会更舒服哦。",
+    "head_tilt": "小宇，头歪着看容易累，把头摆正再看题吧。",
+    "uneven_shoulders": "小宇，肩膀有点歪啦，双肩放平坐端正哦。",
+    "chin_rest": "小宇，别用手托着下巴啦，坐直专心写吧。",
+}
+
+
+def build_posture_reminder(issues: list[dict[str, Any]]) -> tuple[str, str]:
+    """根据当前确认的坐姿问题列表生成简洁标签和温和语音提醒词。"""
+    codes = [str(it.get("code", "")) for it in issues if isinstance(it, dict)]
+    labels = [str(it.get("label", "")) for it in issues if isinstance(it, dict) and it.get("label")]
+    short_label = " · ".join(labels[:2]) if labels else "坐姿不良"
+    for code in POSTURE_VOICE_PRIORITY:
+        if code in codes and code in POSTURE_VOICE_REMINDERS:
+            return short_label, POSTURE_VOICE_REMINDERS[code]
+    return short_label, "小宇，注意坐姿哦，腰背挺直保护眼睛。"
 
 PHONE_VLM_PROMPT = (
     "判断桌面监控画面中是否出现智能手机（如放在桌面上或拿在手里的手机屏幕或机身）。"
@@ -181,6 +211,15 @@ def default_companion_state(settings) -> dict[str, Any]:
         "phone_present": False,
         "phone_streak": 0,
         "phone_alert_count": 0,
+        "posture_active": False,
+        "posture_status": "off",
+        "posture_label": "",
+        "posture_level": "off",  # off | deviating 偏离 | persistent 连续不正达到时限
+        "posture_issues": [],
+        "posture_alert_count": 0,
+        "posture_distance_cm": None,
+        "posture_pitch_deg": None,
+        "posture_calibrated": False,
         "last_alert_text": "",
         "last_alert_at": None,
         "detector_backend": resolve_initial_backend(settings),
@@ -264,6 +303,9 @@ class CompanionMonitor:
         self.check_interval_s: float = float(getattr(settings, "companion_check_interval_s", 2.0))
         self.phone_confirm_hits: int = max(1, int(getattr(settings, "companion_phone_confirm_hits", 2)))
         self.alert_cooldown_s: float = max(0.0, float(getattr(settings, "companion_alert_cooldown_s", 30.0)))
+        self.posture_alert_cooldown_s: float = max(
+            0.0, float(getattr(settings, "companion_posture_cooldown_s", 25.0))
+        )
         self.away_threshold_s: float = max(1.0, float(getattr(settings, "companion_away_seconds", 45.0)))
         self.idle_threshold_s: float = max(1.0, float(getattr(settings, "companion_idle_seconds", 180.0)))
         self.backend_pref: str = str(getattr(settings, "phone_detector_backend", "auto") or "auto").strip().lower()
@@ -280,6 +322,8 @@ class CompanionMonitor:
 
     def reset(self):
         with self._state_lock:
+            self._posture_source: object | None = None
+            self._posture_source_seen: float = 0.0
             self._generation += 1
             self.status: str = "studying" if self.enabled else "paused"
             self._base_desk_status: str = "studying"
@@ -291,6 +335,15 @@ class CompanionMonitor:
             self.phone_streak: int = 0
             self._phone_from_detector: bool = False
             self.phone_alert_count: int = 0
+            self.posture_active: bool = False
+            self.posture_status: str = "off"
+            self.posture_label: str = ""
+            self.posture_level: str = "off"
+            self.posture_issues: list[dict[str, str]] = []
+            self.posture_alert_count: int = 0
+            self.posture_distance_cm: float | None = None
+            self.posture_pitch_deg: float | None = None
+            self.posture_calibrated: bool = False
             self.last_alert_at: str | None = None
             self.last_alert_text: str = ""
             self.detector_backend: str = resolve_initial_backend(self.settings)
@@ -301,6 +354,7 @@ class CompanionMonitor:
             self._last_check_at: float | None = None
             self._last_vlm_query_at: float | None = None
             self._last_alert_mono: float | None = None
+            self._last_posture_alert_mono: float | None = None
             self._manual_phone_until: float = 0.0
             self._vlm_backoff_until: float = 0.0
             self._prev_blur: np.ndarray | None = None
@@ -336,11 +390,15 @@ class CompanionMonitor:
     def state_payload(self) -> dict[str, Any]:
         with self._state_lock:
             status = "paused" if not self.enabled else self.status
+            if status == "posture_alert" and self.posture_label:
+                status_label = self.posture_label
+            else:
+                status_label = STATUS_LABELS.get(status, "专注学习中")
             return {
                 "enabled": self.enabled,
                 "voice_enabled": self.voice_enabled,
                 "status": status,
-                "status_label": STATUS_LABELS.get(status, "专注学习中"),
+                "status_label": status_label,
                 "seated_seconds": int(round(self.seated_seconds)),
                 "focused_seconds": int(round(self.focused_seconds)),
                 "idle_seconds": int(round(self.idle_seconds)),
@@ -348,6 +406,15 @@ class CompanionMonitor:
                 "phone_present": self.phone_present,
                 "phone_streak": self.phone_streak,
                 "phone_alert_count": self.phone_alert_count,
+                "posture_active": self.posture_active,
+                "posture_status": self.posture_status,
+                "posture_label": self.posture_label,
+                "posture_level": self.posture_level,
+                "posture_issues": list(self.posture_issues),
+                "posture_alert_count": self.posture_alert_count,
+                "posture_distance_cm": self.posture_distance_cm,
+                "posture_pitch_deg": self.posture_pitch_deg,
+                "posture_calibrated": self.posture_calibrated,
                 "last_alert_text": self.last_alert_text,
                 "last_alert_at": self.last_alert_at,
                 "detector_backend": self.detector_backend,
@@ -482,6 +549,8 @@ class CompanionMonitor:
 
             if self.phone_present:
                 self.status = "phone_detected"
+            elif self.posture_active and self.posture_status == "alert":
+                self.status = "posture_alert"
             else:
                 self.status = self._base_desk_status
 
@@ -778,6 +847,188 @@ class CompanionMonitor:
                     "source": source,
                     "message": message,
                     "spoken_text": DEFAULT_PHONE_VOICE_REMINDER if voice_on else "",
+                    "voice_triggered": will_speak,
+                    "count": count_val,
+                    "ts": wall_ts,
+                }
+            )
+            await self.session.timeline("alert", timeline_text)
+            await self.session.emit({"type": "companion.state", **payload})
+
+    def claim_posture_source(self, source: object, person_present: bool, *, now: float | None = None) -> bool:
+        """多个页面同时开着前摄时只采用一路；这一路 3 秒没有拍到人，才让给拍到人的另一路。"""
+        ts = perf_counter() if now is None else float(now)
+        with self._state_lock:
+            if self._posture_source is None or (
+                self._posture_source is not source and person_present and ts - self._posture_source_seen > 3.0
+            ):
+                self._posture_source = source
+                self._posture_source_seen = ts
+            if self._posture_source is not source:
+                return False
+            if person_present:
+                self._posture_source_seen = ts
+            return True
+
+    def release_posture_source(self, source: object) -> bool:
+        with self._state_lock:
+            if self._posture_source is not source:
+                return False
+            self._posture_source = None
+            return True
+
+    async def record_posture_observation(
+        self,
+        posture_payload: dict[str, Any],
+        *,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """接入前摄坐姿检测结果：同步陪伴状态，在不良坐姿确认且过冷却窗口时触发温和语音提醒。"""
+        ts = perf_counter() if now is None else float(now)
+        p_status = str(posture_payload.get("status") or "no_person")
+        active_raw = posture_payload.get("active_issues") or []
+        issues: list[dict[str, str]] = [
+            {"code": str(it["code"]), "label": str(it.get("label") or it["code"])}
+            for it in active_raw
+            if isinstance(it, dict) and it.get("code")
+        ]
+        metrics = posture_payload.get("metrics") or {}
+        baseline = posture_payload.get("baseline") or {}
+        short_label, spoken_text = build_posture_reminder(issues)
+
+        fire_alert = False
+        emit_state_payload: dict[str, Any] | None = None
+
+        with self._state_lock:
+            prev_sig = (
+                self.posture_active,
+                self.posture_status,
+                self.posture_label,
+                self.posture_level,
+                self.posture_calibrated,
+                tuple(i["code"] for i in self.posture_issues),
+            )
+            self.posture_active = True
+            self.posture_status = p_status
+            self.posture_issues = issues
+            self.posture_label = short_label if (p_status == "alert" and issues) else str(
+                posture_payload.get("status_label") or ""
+            )
+            if not posture_payload.get("deviating"):
+                self.posture_level = "off"
+            elif float(posture_payload.get("bad_streak_s") or 0) >= self.settings.companion_posture_hold_seconds:
+                self.posture_level = "persistent"
+            else:
+                self.posture_level = "deviating"
+            self.posture_distance_cm = metrics.get("approx_distance_cm")
+            self.posture_pitch_deg = metrics.get("head_pitch_deg")
+            self.posture_calibrated = bool(baseline.get("calibrated"))
+
+            if self.enabled:
+                if self.phone_present:
+                    self.status = "phone_detected"
+                elif p_status == "alert" and issues:
+                    self.status = "posture_alert"
+                    cooldown_elapsed = (
+                        self._last_posture_alert_mono is None
+                        or (ts - self._last_posture_alert_mono) >= self.posture_alert_cooldown_s
+                    )
+                    if cooldown_elapsed:
+                        fire_alert = True
+                elif self.status == "posture_alert":
+                    self.status = self._base_desk_status
+
+            cur_sig = (
+                self.posture_active,
+                self.posture_status,
+                self.posture_label,
+                self.posture_level,
+                self.posture_calibrated,
+                tuple(i["code"] for i in self.posture_issues),
+            )
+            if not fire_alert and cur_sig != prev_sig:
+                emit_state_payload = self.state_payload()
+
+        if fire_alert:
+            await self._fire_posture_alert(
+                issues=issues,
+                label=short_label,
+                spoken_text=spoken_text,
+                now=ts,
+            )
+        elif emit_state_payload is not None and self.session is not None:
+            self.session.data["companion"] = emit_state_payload
+            await self.session.emit({"type": "companion.state", **emit_state_payload})
+        return self.state_payload()
+
+    async def set_posture_inactive(self) -> dict[str, Any]:
+        """前摄坐姿流关闭时清空活跃坐姿状态，恢复桌面基础状态。"""
+        emit_payload: dict[str, Any] | None = None
+        with self._state_lock:
+            changed = self.posture_active or self.posture_status != "off"
+            self.posture_active = False
+            self.posture_status = "off"
+            self.posture_label = ""
+            self.posture_level = "off"
+            self.posture_issues = []
+            self.posture_distance_cm = None
+            self.posture_pitch_deg = None
+            if self.enabled and self.status == "posture_alert":
+                self.status = "phone_detected" if self.phone_present else self._base_desk_status
+            if changed:
+                emit_payload = self.state_payload()
+        if emit_payload is not None and self.session is not None:
+            self.session.data["companion"] = emit_payload
+            await self.session.emit({"type": "companion.state", **emit_payload})
+        return self.state_payload()
+
+    async def _fire_posture_alert(
+        self,
+        *,
+        issues: list[dict[str, str]],
+        label: str,
+        spoken_text: str,
+        now: float,
+    ):
+        generation = self._generation
+        will_speak = bool(self.voice_enabled and _is_voice_idle(self.voice))
+        if will_speak:
+            try:
+                will_speak = (
+                    await self.voice.speak_text(spoken_text, reason="companion_posture") is not False
+                )
+            except Exception:  # noqa: BLE001
+                will_speak = False
+                log.exception("坐姿提醒语音播报失败")
+        with self._state_lock:
+            if generation != self._generation or not self.enabled:
+                return
+            self.posture_alert_count += 1
+            self._last_posture_alert_mono = now
+            wall_ts = time.strftime("%H:%M:%S")
+            self.last_alert_at = wall_ts
+            message = f"检测到{label} · 已先语音提醒小宇" if will_speak else f"检测到{label}"
+            timeline_text = (
+                f"检测到坐姿问题（{label}），已先语音提醒孩子"
+                if will_speak
+                else f"检测到坐姿问题（{label}）（静音提醒）"
+            )
+            self.last_alert_text = message
+            count_val = self.posture_alert_count
+            voice_on = self.voice_enabled
+            payload = self.state_payload()
+
+        if self.session is not None:
+            self.session.data["companion"] = payload
+            await self.session.emit(
+                {
+                    "type": "companion.alert",
+                    "kind": "posture",
+                    "source": "detector",
+                    "label": label,
+                    "issues": issues,
+                    "message": message,
+                    "spoken_text": spoken_text if voice_on else "",
                     "voice_triggered": will_speak,
                     "count": count_val,
                     "ts": wall_ts,

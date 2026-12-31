@@ -13,6 +13,9 @@ const { createVocabView } = await import('../frontend/js/vocab.js');
 const { createMistakesView, extractChoiceLetter, isChoiceMistake } = await import('../frontend/js/mistakes.js');
 const { renderCompanionDom, createHomeAndGraph } = await import('../frontend/js/home.js');
 const { resolveQuestionKnowledge } = await import('../frontend/js/knowledge-link.js');
+const { pickPreferredCamera, fitRotatedVideoStyle, normalizeRotation, formatCameraError, createUsbCamera } = await import('../frontend/js/usb-camera.js');
+const { assistantState, assistantCaption } = await import('../frontend/js/assistant.js');
+const { postureGlowState, posturePopup } = await import('../frontend/js/posture-glow.js');
 await import('../frontend/js/stage.js');
 await import('../frontend/js/capture-controls.js');
 
@@ -414,15 +417,82 @@ assert(kpMath.macroId === 'mn_quad_eq' && kpMath.nodeKey === '21.2.1' && kpMath.
 const kpEn = resolveQuestionKnowledge({ tag: '一般现在时的被动语态', stem: 'made of glass' }, { subject: 'en' });
 assert(kpEn.macroId === 'gc_passive' && kpEn.nodeKey === 'en_9_u5', 'English wrong question maps to passive voice hub and unit');
 
-globalThis.location = { hash: '#math/net' };
+globalThis.location = { hash: '#math' };
 globalThis.history = { replaceState() {} };
 globalThis.requestAnimationFrame = (fn) => fn();
 const homeCtrl = createHomeAndGraph({ onRouteChange() {} });
-await homeCtrl.navigate('math', { style: 'net', macroId: 'mn_quad_eq', nodeKey: '21.2.3', fromQuestionUid: 'vq_1', fromQuestionNo: '1' });
-assert(element('#kgCanvas').innerHTML.includes('样式一 · 星网拓扑') && element('#kgCanvas').innerHTML.includes('21.2.3') && element('#kgReturnHw').hidden === false, 'Style 1 net renders constellation mesh, expanded satellites, and return-to-homework button');
+assert(homeCtrl.state.kgStyle === 'radial' && homeCtrl.state.kgTerm === '9a', 'Default knowledge graph style is radial (style 3) and default term is 9a');
+await homeCtrl.navigate('math', { macroId: 'mn_quad_eq', nodeKey: '21.2.3', fromQuestionUid: 'vq_1', fromQuestionNo: '1' });
+assert(element('#kgCanvas').innerHTML.includes('kg-radial-shell') && element('#kgCanvas').innerHTML.includes('rm-leaf-row') && element('#kgReturnHw').hidden === false, 'Default graph opens in Style 3 radial mindmap with 3-tier leaf points and return-to-homework button');
+await homeCtrl.setTerm('7a');
+assert(homeCtrl.state.kgTerm === '7a' && element('#kgCanvas').innerHTML.includes('一次方程与不等式') && element('#kgCanvas').innerHTML.includes('3.2'), 'Switching term to 7a updates active macro hub and section progress');
+await homeCtrl.setTerm('9b');
+assert(homeCtrl.state.kgTerm === '9b' && element('#kgCanvas').innerHTML.includes('相似、三角函数与视图') && element('#kgCanvas').innerHTML.includes('27.2'), 'Switching term to 9b updates active macro hub and section progress');
+await homeCtrl.setTerm('9a');
+homeCtrl.setStyle('net');
+assert(element('#kgCanvas').innerHTML.includes('kg-net-shell') && element('#kgCanvas').innerHTML.includes('21.2.3'), 'Style 1 net still supported programmatically');
 homeCtrl.setStyle('lane');
-assert(element('#kgCanvas').innerHTML.includes('样式二 · 脉络泳道') && element('#kgCanvas').innerHTML.includes('数与代数') && element('#kgCanvas').innerHTML.includes('因式分解法'), 'Style 2 lane renders domain swimlanes and inline decomposition drawer');
+assert(element('#kgCanvas').innerHTML.includes('kg-lane-shell') && element('#kgCanvas').innerHTML.includes('数与代数'), 'Style 2 lane still supported programmatically');
 homeCtrl.setStyle('radial');
-assert(element('#kgCanvas').innerHTML.includes('样式三 · 聚焦脑图') && element('#kgCanvas').innerHTML.includes('三级细化知识点'), 'Style 3 radial renders hub-and-spoke mindmap with 3-tier leaf points');
+assert(element('#kgCanvas').innerHTML.includes('kg-radial-shell'), 'Style 3 radial switches back cleanly');
+
+// 07 macOS USB 外接摄像头优选、标签回退、画面旋转适配回归测试
+const macDevices = [
+  { deviceId: 'ft-1', label: 'FaceTime HD Camera (Built-in)' },
+  { deviceId: 'ip-1', label: 'iPhone Camera (Continuity)' },
+  { deviceId: 'usb-1', label: 'Logitech Brio 4K USB Camera' },
+];
+assert(pickPreferredCamera(macDevices)?.deviceId === 'usb-1', 'macOS defaults to external USB camera over FaceTime and Continuity iPhone');
+assert(pickPreferredCamera(macDevices, 'stale-id', 'Logitech Brio 4K USB Camera')?.deviceId === 'usb-1', 'Falls back to saved label when macOS Safari rotates deviceId');
+assert(pickPreferredCamera(macDevices, 'ft-1', '')?.deviceId === 'ft-1', 'Explicit saved deviceId is honored');
+assert(normalizeRotation(450) === 90 && normalizeRotation(-90) === 270, 'Rotation normalizes to 0/90/180/270');
+const rotStyle = fitRotatedVideoStyle(800, 600, 1920, 1080, 90);
+assert(rotStyle.width === '600px' && rotStyle.height === '338px' && rotStyle.transform.includes('rotate(90deg)'), '90-degree rotated USB video fits cleanly inside container without clipping');
+assert(formatCameraError({ name: 'NotAllowedError' }).includes('macOS'), 'Permission error includes macOS guidance');
+const usbCtrl = createUsbCamera({ toast() {}, send() {} });
+assert(usbCtrl.isActive() === false && usbCtrl.getRotation() === 0, 'USB camera controller initializes cleanly in headless check');
+
+// 全局语音助手：独立线程、状态与字幕
+S.d = emptyData();
+applyServerEvent(S.d, { type: 'asr.final', msg_id: 'as1', scope: 'assistant', question_uid: null, text: '今天作业怎么样' });
+applyServerEvent(S.d, { type: 'chat.message_start', msg_id: 'as2', scope: 'assistant', question_uid: null, role: 'assistant' });
+applyServerEvent(S.d, { type: 'chat.delta', msg_id: 'as2', delta: '今天还没有批改记录。' });
+assert(S.d.threads.all.length === 0 && S.d.threads.assistant.length === 2, 'Assistant messages stay out of the homework thread');
+const quietVoice = { micOn: true, playing: false, pendingTTS: false, speaking: false, partial: '', partialFinal: true };
+const shown = assistantCaption(S.d.threads.assistant, quietVoice, new Set());
+assert(shown.question === '今天作业怎么样' && shown.answer === '今天还没有批改记录。', 'Caption shows the last exchange');
+assert(assistantCaption(S.d.threads.assistant, { ...quietVoice, partial: '错题', partialFinal: false }, new Set()).answer === '', 'Live transcript replaces the previous answer');
+const stOf = (voice = {}, rest = {}) => assistantState({ enabled: true, voice: { ...quietVoice, ...voice }, mode: 'vad', conn: 'open', audioRunning: true, streaming: false, micError: '', ...rest });
+assert(stOf() === 'listening' && stOf({ speaking: true }) === 'hearing' && stOf({ playing: true }) === 'speaking', 'Assistant follows voice activity');
+assert(stOf({}, { audioRunning: false }) === 'blocked' && stOf({ micOn: false }) === 'off', 'Assistant reports why it is not listening');
+assert(stOf({ playing: true }, { enabled: false }) === 'off', 'Assistant switch stays off while other speech plays');
+
+// 坐姿摄像头自动选择
+const { createFramePacer } = await import('../frontend/js/frame-pacer.js');
+{
+  let clock = 0;
+  const pacer = createFramePacer({ fps: 20, now: () => clock });
+  const roundTrip = (ms) => { pacer.sent(); clock += ms; pacer.done(); };
+  assert(pacer.windowSize() === 2, 'Pacer starts with a small window');
+  roundTrip(300);
+  assert(pacer.windowSize() === 7, 'Pacer widens the window on a distant link');
+  for (let i = 0; i < 20; i += 1) roundTrip(900);
+  assert(pacer.windowSize() === 1, 'Pacer narrows the window when frames queue up');
+  pacer.reset();
+  roundTrip(10);
+  assert(pacer.windowSize() === 2, 'Pacer keeps a small window on a local link');
+}
+const { pickPostureCamera } = await import('../frontend/js/posture-companion.js');
+const cams = [{ deviceId: 'desk', label: 'USB 高拍仪' }, { deviceId: 'web', label: 'HD Webcam' }, { deviceId: 'mac', label: 'FaceTime HD Camera' }];
+assert(pickPostureCamera(cams).deviceId === 'mac' && pickPostureCamera(cams.slice(0, 2)).deviceId === 'web', 'Posture prefers a camera facing the student');
+assert(pickPostureCamera(cams, { savedId: 'web' }).deviceId === 'web', 'Posture reuses the last chosen camera');
+assert(pickPostureCamera([cams[1]], { deskId: 'web', deskActive: true }) === null, 'Posture never takes the active homework camera');
+
+// 坐姿光效：级别与弹窗开合
+const badPosture = { enabled: true, posture_active: true, posture_status: 'alert', posture_level: 'persistent', posture_label: '低头' };
+assert(postureGlowState(badPosture).level === 'persistent' && postureGlowState(badPosture).label === '低头', 'Glow follows posture level');
+assert(postureGlowState({ ...badPosture, enabled: false }).level === 'off' && postureGlowState(null).level === 'off', 'No glow when paused or disconnected');
+assert(posturePopup('deviating', false).open === false && posturePopup('persistent', false).open === true, 'Popup waits for persistent bad posture');
+assert(posturePopup('persistent', true).open === false && posturePopup('off', true).dismissed === false, 'Dismissal lasts until posture recovers');
 
 report(`Frontend modules loaded; ${checks} state and rendering regression checks passed.`);

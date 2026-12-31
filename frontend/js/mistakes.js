@@ -1,7 +1,7 @@
 // 04 错题复习工作台：错题持久化同步、艾宾浩斯遗忘曲线排程、无纸化快刷（选择题点选即判 / 主观题核对自评）与错题档案管理。
 
 import { S } from './store.js';
-import { $, esc, rich, tex, subjectName, extractChoiceLetter } from './util.js';
+import { $, esc, rich, tex, subjectName, extractChoiceLetter, confirmTap } from './util.js';
 
 export { extractChoiceLetter };
 
@@ -365,31 +365,31 @@ export function createMistakesView(app) {
         <div class="mk-kpi-grid">
           <div class="mk-kpi-cell">
             <strong class="num${mr.due_count > 0 ? ' alert' : ''}">${mr.due_count || 0}</strong>
-            <span>到期复习数</span>
+            <span>到期</span>
           </div>
           <div class="mk-kpi-cell">
             <strong class="num">${mr.active_count || 0}</strong>
-            <span>未掌握总数</span>
+            <span>未掌握</span>
           </div>
           <div class="mk-kpi-cell">
             <strong class="num ok">${mr.mastered_count || 0}</strong>
-            <span>已掌握数</span>
+            <span>已掌握</span>
           </div>
           <div class="mk-kpi-cell">
             <strong class="num">${mr.freshness_pct ?? 100}%</strong>
-            <span>记忆保鲜度</span>
+            <span>保鲜度</span>
           </div>
         </div>
 
         <div class="mk-toolbar">
-          <div class="mk-filter-group" role="tablist" aria-label="状态筛选">
-            <button type="button" class="mk-tab${filterMode === 'due' ? ' active' : ''}" data-mk-filter="due">到期（${dueSubj.length}）</button>
+          <div class="seg" role="group" aria-label="状态筛选">
+            <button type="button" class="mk-tab${filterMode === 'due' ? ' active' : ''}" data-mk-filter="due">到期</button>
             <button type="button" class="mk-tab${filterMode === 'all' ? ' active' : ''}" data-mk-filter="all">全部</button>
             <button type="button" class="mk-tab${filterMode === 'mastered' ? ' active' : ''}" data-mk-filter="mastered">已掌握</button>
           </div>
 
-          <div class="mk-filter-group" role="tablist" aria-label="学科筛选">
-            <button type="button" class="mk-tab${subjectFilter === 'all' ? ' active' : ''}" data-mk-subj="all">全部学科</button>
+          <div class="seg" role="group" aria-label="学科筛选">
+            <button type="button" class="mk-tab${subjectFilter === 'all' ? ' active' : ''}" data-mk-subj="all">全科</button>
             <button type="button" class="mk-tab${subjectFilter === 'math' ? ' active' : ''}" data-mk-subj="math">数学</button>
             <button type="button" class="mk-tab${subjectFilter === 'en' ? ' active' : ''}" data-mk-subj="en">英语</button>
           </div>
@@ -397,7 +397,7 @@ export function createMistakesView(app) {
           <span class="sp"></span>
 
           <button type="button" class="mk-start-btn" id="mkBtnStartDrill"${dueSubj.length ? '' : ' disabled'}>
-            开始到期快刷（${dueSubj.length} 题） →
+            开始到期快刷（${dueSubj.length} 题）
           </button>
         </div>
       </section>
@@ -426,7 +426,6 @@ export function createMistakesView(app) {
 
     return `
       <div class="mk-solution-box">
-        <div class="mk-sol-head">答案对照与名师解析</div>
         ${rows.length ? `<div class="mk-ans-list">${rows.join('')}</div>` : ''}
         ${explainBlock}
         ${stepsBlock}
@@ -441,17 +440,16 @@ export function createMistakesView(app) {
       const remainDue = dueItemsForSubject(subjectFilter);
       return `
         <section class="mk-drill-done">
-          <div class="mk-done-eyebrow">PAPERLESS QUICK DRILL · 本轮快刷小结</div>
           <h3>已完成 ${total} 道错题无纸化复习</h3>
           <div class="mk-done-kpis">
-            <div><strong class="num ok">${d.correctCount}</strong><span>本轮答对 / 已掌握推进</span></div>
-            <div><strong class="num${d.wrongCount ? ' alert' : ''}">${d.wrongCount}</strong><span>仍需巩固（重置排期）</span></div>
-            <div><strong class="num">${d.masteredGain}</strong><span>新晋完全掌握</span></div>
-            <div><strong class="num">${mr.freshness_pct ?? 100}%</strong><span>最新记忆保鲜度</span></div>
+            <div><strong class="num ok">${d.correctCount}</strong><span>答对</span></div>
+            <div><strong class="num${d.wrongCount ? ' alert' : ''}">${d.wrongCount}</strong><span>仍需巩固</span></div>
+            <div><strong class="num">${d.masteredGain}</strong><span>新掌握</span></div>
+            <div><strong class="num">${mr.freshness_pct ?? 100}%</strong><span>保鲜度</span></div>
           </div>
           <div class="mk-done-actions">
             ${remainDue.length ? `<button type="button" class="mk-start-btn" id="mkBtnDrillRemaining">继续快刷剩余到期题（${remainDue.length}）</button>` : ''}
-            <button type="button" class="mk-btn" id="mkBtnExitDrill">返回错题档案列表</button>
+            <button type="button" class="mk-btn" id="mkBtnExitDrill">返回错题列表</button>
           </div>
         </section>
       `;
@@ -466,7 +464,7 @@ export function createMistakesView(app) {
     const isLast = d.index + 1 >= total;
 
     const passageHTML = cur.passage
-      ? `<details class="mk-passage" open><summary>阅读材料 / 题干背景</summary><div class="mk-passage-tx">${rich(cur.passage)}</div></details>`
+      ? `<details class="mk-passage" open><summary>阅读材料</summary><div class="mk-passage-tx">${rich(cur.passage)}</div></details>`
       : '';
 
     let interactionHTML = '';
@@ -491,7 +489,7 @@ export function createMistakesView(app) {
     } else if (!d.revealed) {
       interactionHTML = `
         <div class="mk-free-box">
-          <textarea id="mkDraftInput" class="mk-draft-in" rows="3" placeholder="可在此默写答案或关键推导步骤（选填），完成后点击下方按钮核对解析…">${esc(d.draftAnswer)}</textarea>
+          <textarea id="mkDraftInput" class="mk-draft-in" rows="3" placeholder="写下答案或关键步骤">${esc(d.draftAnswer)}</textarea>
           <div class="mk-free-actions">
             <button type="button" class="mk-start-btn" id="mkBtnReveal">查看解析核对</button>
           </div>
@@ -500,7 +498,7 @@ export function createMistakesView(app) {
     } else if (d.draftAnswer) {
       interactionHTML = `
         <div class="mk-draft-preview">
-          <span class="mk-ak">本次重做作答</span>
+          <span class="mk-ak">这次作答</span>
           <div class="mk-draft-val">${esc(d.draftAnswer)}</div>
         </div>
       `;
@@ -510,23 +508,22 @@ export function createMistakesView(app) {
     if (d.answered) {
       const upd = d.updatedRecord || cur;
       const schedDesc = upd.mastered
-        ? '已完成全部 4 轮复习，移入「已掌握」档案'
+        ? '4 轮复习全部完成，已掌握'
         : d.lastResult === 'correct'
-          ? `已推进至阶段 ${upd.stage}，下次将在 ${{ 1: 1, 2: 3, 3: 7 }[upd.stage] || 1} 天后提醒复习`
-          : '已重置为第 1 轮（阶段 0），保持在到期复习队列中重点巩固';
+          ? `${{ 1: 1, 2: 3, 3: 7 }[upd.stage] || 1} 天后再复习`
+          : '回到第 1 轮，留在到期队列';
       feedbackHTML = `
         <div class="mk-feedback ${d.lastResult === 'correct' ? 'ok' : 'bad'}">
           <div class="mk-fb-text">
             <strong>${d.lastResult === 'correct' ? '✓ 本次复习通过' : '✕ 仍需继续巩固'}</strong>
             <span>${esc(schedDesc)}</span>
           </div>
-          <button type="button" class="mk-start-btn" id="mkBtnNext">${isLast ? '查看本轮小结 →' : '下一题 →'}</button>
+          <button type="button" class="mk-start-btn" id="mkBtnNext">${isLast ? '查看小结' : '下一题'}</button>
         </div>
       `;
     } else if (!choiceMode && d.revealed) {
       feedbackHTML = `
         <div class="mk-selfcheck-bar">
-          <span class="mk-sc-tip">对照上方标准答案与解析，如实评估本次掌握情况：</span>
           <div class="mk-sc-btns">
             <button type="button" class="mk-start-btn ok" data-mk-self-check="correct">已掌握（推后复习）</button>
             <button type="button" class="mk-btn danger" data-mk-self-check="wrong">还是不会（重新排期）</button>
@@ -558,8 +555,9 @@ export function createMistakesView(app) {
           <div class="mk-stem">${rich(cur.stem || '')}</div>
 
           ${interactionHTML}
+          ${d.answered ? feedbackHTML : ''}
           ${(d.answered || d.revealed) ? renderExplanationPanel(cur, true) : ''}
-          ${feedbackHTML}
+          ${d.answered ? '' : feedbackHTML}
         </article>
       </section>
     `;
@@ -568,10 +566,10 @@ export function createMistakesView(app) {
   function renderArchiveList(items) {
     if (!items.length) {
       const emptyHint = filterMode === 'due'
-        ? '当前没有到期错题，记忆保鲜良好。可切换到「全部」查看排期中的错题。'
+        ? '没有到期的错题'
         : filterMode === 'mastered'
-          ? '暂无已掌握错题，完成 4 轮遗忘曲线复习后会自动归档到这里。'
-          : '错题档案为空。在台灯下批改作业判错的题目会自动持久化收录到这里。';
+          ? '还没有已掌握的错题'
+          : '还没有错题，批改作业后会自动收录';
       return `<div class="mk-empty">${esc(emptyHint)}</div>`;
     }
 
@@ -600,7 +598,7 @@ export function createMistakesView(app) {
               ${optsHTML}
 
               <details class="mk-arch-details">
-                <summary>查看原错解与标准答案解析</summary>
+                <summary>答案与解析</summary>
                 ${renderExplanationPanel(item, true)}
               </details>
             </article>
@@ -617,7 +615,7 @@ export function createMistakesView(app) {
     const mr = reviewState();
 
     if (drill) {
-      body.innerHTML = `<div class="mk-ws">${renderSummaryStrip(mr)}${renderDrillStage(drill)}</div>`;
+      body.innerHTML = `<div class="mk-ws">${renderDrillStage(drill)}</div>`;
     } else {
       const list = filteredItems();
       body.innerHTML = `<div class="mk-ws">${renderSummaryStrip(mr)}${renderArchiveList(list)}</div>`;
@@ -679,10 +677,25 @@ export function createMistakesView(app) {
 
     root.querySelectorAll('[data-mk-delete]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        deleteMistake(btn.dataset.mkDelete);
+        if (confirmTap(btn, '确认删除？')) deleteMistake(btn.dataset.mkDelete);
       });
     });
   }
+
+  // 快刷键盘操作：A–H 作答，回车进入下一题
+  document.addEventListener('keydown', (e) => {
+    if (!active || !drill || drill.completed || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.target?.closest?.('textarea, input, select, button, a, summary') && e.key === 'Enter') return;
+    if (e.target?.closest?.('textarea, input, select')) return;
+    if (e.key === 'Enter' && drill.answered) {
+      e.preventDefault();
+      nextDrillCard();
+    } else if (/^[a-h]$/i.test(e.key) && !drill.answered) {
+      const cur = drill.queue[drill.index];
+      const letter = e.key.toUpperCase();
+      if (cur && isChoiceMistake(cur) && normalizeChoiceOptions(cur).some((o) => o.letter === letter)) chooseOption(letter);
+    }
+  });
 
   function onEvent() {
     if (active && !drill) render();

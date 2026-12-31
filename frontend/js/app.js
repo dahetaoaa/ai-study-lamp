@@ -1,6 +1,6 @@
 // 入口：连接（WS 或 ?mock=1 回放）→ 事件进 store → 三栏增量重绘；用户操作 → 契约 JSON 事件。
 
-import { S, applyServerEvent, applyQuestionError } from './store.js';
+import { S, applyServerEvent, applyQuestionError, thread } from './store.js';
 import { $, $$, NARROW, store, clamp, hms, cid, batcher } from './util.js';
 import { WSTransport } from './ws.js';
 import { AudioEngine, micFrame, micSupport } from './audio.js';
@@ -13,6 +13,9 @@ import { createNotesView } from './notes.js';
 import { createVocabView } from './vocab.js';
 import { createMistakesView } from './mistakes.js';
 import { resolveQuestionKnowledge } from './knowledge-link.js';
+import { createUsbCamera } from './usb-camera.js';
+import { createAssistant } from './assistant.js';
+import { createPostureGlow, postureGlowState } from './posture-glow.js';
 
 const params = new URLSearchParams(location.search);
 S.mock = params.get('mock') === '1';
@@ -89,25 +92,45 @@ const app = {
     S.d.mode = { ...S.d.mode, voice_mode: mode };
     transport.send({ type: 'session.set_mode', voice_mode: mode });
     if (mode === 'off') stopMic();
-    panel.composer();
+    voiceUI();
   },
   async toggleMic() {
     if (S.voice.micOn) stopMic();
     else await startMic();
   },
   startMic: () => startMic(),
+  assistantOn: () => assistantOn,
+  voiceTarget: () => routeMode(home.state.route).voice_target,
+  async setAssistant(on) {
+    assistantOn = on;
+    if (on) {
+      if (S.d.mode?.voice_mode !== 'vad') app.setVoiceMode('vad');
+      audio.unlock();
+      const ok = await startMic();
+      if (!assistantOn) { stopMic(); return; } // 等待授权时又关掉了
+      assistantOn = ok;
+    } else {
+      if (S.voice.playing || S.voice.pendingTTS || S.ui.streamingMsgs.size) app.stopChat();
+      stopMic();
+    }
+    store.set(ASSISTANT_KEY, assistantOn ? '1' : '0');
+    transport.send({ type: 'session.set_mode', assistant_enabled: assistantOn });
+    voiceUI();
+  },
+  audioRunning: () => audio.running,
   unlockAudio: () => audio.unlock(),
+  toast: (msg, kind) => toast(msg, kind),
   async pttDown() {
     if (!(await startMic())) return;
     S.voice.holding = true;
     audio.unlock();
     transport.send({ type: 'voice.ptt', active: true });
-    panel.composer();
+    voiceUI();
   },
   pttUp() {
     S.voice.holding = false;
     transport.send({ type: 'voice.ptt', active: false });
-    panel.composer();
+    voiceUI();
   },
   isWorkbenchActive() {
     return !$('#app').hidden;
@@ -157,7 +180,7 @@ const app = {
       S.d.questions = {};
       S.d.active_capture_id = null;
       S.d.selected_question_uid = null;
-      S.d.threads = { all: [...(S.d.threads?.all || [])] };
+      S.d.threads = { all: [...(S.d.threads?.all || [])], assistant: [...(S.d.threads?.assistant || [])] };
       if (S.d.variants && removedUids.size) {
         const nextVariants = {};
         for (const [vid, v] of Object.entries(S.d.variants)) {
@@ -197,20 +220,25 @@ const app = {
   },
   onRouteChange(route, wbTab) {
     panel.closeReceiptModal();
-    const wantTarget = route === 'notes' ? 'notes' : 'homework';
-    const wantVoice = route === 'vocab' ? 'vocab' : 'chat';
+    const { capture_target: wantTarget, voice_target: wantVoice } = routeMode(route);
     const modePatch = {};
     if (S.d.mode && S.d.mode.capture_target !== wantTarget) {
       S.d.mode = { ...S.d.mode, capture_target: wantTarget };
       modePatch.capture_target = wantTarget;
     }
-    if (S.d.mode && S.d.mode.voice_target !== wantVoice) {
+    if (routeVoice !== wantVoice) {
+      routeVoice = wantVoice;
       S.d.mode = { ...S.d.mode, voice_target: wantVoice };
       modePatch.voice_target = wantVoice;
     }
     if (Object.keys(modePatch).length && S.conn === 'open') {
       transport.send({ type: 'session.set_mode', ...modePatch });
     }
+    // 离开讲题和背单词页面后，麦克风只由助手开关决定。
+    if (wantVoice === 'assistant' && S.gotSnapshot) {
+      if (!assistantOn) { if (S.voice.micOn) stopMic(); } else autoListen();
+    }
+    assistant.render();
     if (route === 'workbench') {
       notesView.setActive(false);
       vocabView.setActive(false);
@@ -245,12 +273,23 @@ const app = {
   },
 };
 
+/** 各页面的抓拍去向与语音去向：批改页讲题，单词页背词，其余页面交给全局助手。 */
+const routeMode = (route) => ({
+  capture_target: route === 'notes' ? 'notes' : 'homework',
+  voice_target: route === 'vocab' ? 'vocab' : route === 'workbench' ? 'chat' : 'assistant',
+});
+
 /* ---------- 语音 ---------- */
+const ASSISTANT_KEY = 'aixb-assistant';
+let assistantOn = store.get(ASSISTANT_KEY) === '1'; // 默认关闭，记住本浏览器上次的选择
+let routeVoice = '';
+let sessionOpened = false;
+const voiceUI = () => { panel.composer(); assistant.render(); };
 const audio = new AudioEngine({
   onPlayback(playing, seq) {
     S.voice.playing = playing;
     transport.send({ type: 'voice.playback_state', playing, turn_seq: seq });
-    panel.composer();
+    voiceUI();
     vocabView.onVoiceUpdate();
   },
   onMicFrame(int16) {
@@ -261,13 +300,22 @@ const audio = new AudioEngine({
   onNeedGesture() {
     toast('点击页面任意位置即可开启语音播放');
   },
+  onRunning: () => assistant.render(),
+  onMicLost() {
+    S.voice.micOn = false;
+    assistantOn = false;
+    app.micError = '麦克风已断开';
+    toast(app.micError, 'alert');
+    voiceUI();
+  },
 });
 
 async function startMic() {
   const sup = micSupport();
   if (sup !== 'ok') {
-    toast(sup === 'insecure' ? '麦克风需要 HTTPS（或 localhost）才能使用' : '当前浏览器不支持麦克风采集', 'alert');
-    panel.composer();
+    app.micError = sup === 'insecure' ? '麦克风需要 HTTPS（或 localhost）才能使用' : '当前浏览器不支持麦克风采集';
+    toast(app.micError, 'alert');
+    voiceUI();
     return false;
   }
   try {
@@ -279,17 +327,22 @@ async function startMic() {
     toast(app.micError, 'alert');
     S.voice.micOn = false;
   }
-  panel.composer();
+  voiceUI();
   return S.voice.micOn;
 }
 function stopMic() {
+  if (S.voice.micOn) transport.send({ type: 'voice.mic', active: false });
   audio.stopMic();
+  S.voice.speaking = false;
+  S.voice.partialFinal = true;
   S.voice.micOn = false;
   S.voice.holding = false;
-  panel.composer();
+  voiceUI();
 }
 
 /* ---------- 各栏 ---------- */
+const usbCam = createUsbCamera(app);
+app.usbCam = usbCam;
 const stage = createStage(app);
 const sidebar = createSidebar(app);
 const panel = createPanel(app);
@@ -298,11 +351,19 @@ const notesView = createNotesView(app);
 const vocabView = createVocabView(app);
 const mistakesView = createMistakesView(app);
 const home = createHomeAndGraph(app);
+const assistant = createAssistant(app);
+const postureGlow = createPostureGlow();
+const renderGlow = () => postureGlow.update(postureGlowState(S.conn === 'open' ? S.d.companion : null));
 
 const renderAll = batcher(() => { sidebar.render(); stage.render(); panel.render(); captureControls.render(); });
 const renderSide = batcher(() => sidebar.render());
 const renderStage = batcher(() => stage.render());
 const renderPanel = batcher(() => panel.render());
+
+usbCam.onChange(() => {
+  renderStage();
+  notesView.onUsbCameraChange?.();
+});
 
 /* ---------- 连接状态 ---------- */
 function setConn(state) {
@@ -316,18 +377,28 @@ function setConn(state) {
     S.voice.playing = false;
     S.voice.speaking = false;
   }
+  renderGlow();
   stage.status();
   captureControls.render();
   if (state === 'open') {
     captureControls.refresh();
-    if (home.state.route === 'notes') {
-      transport.send({ type: 'session.set_mode', capture_target: 'notes', voice_target: 'chat' });
-    } else {
-      transport.send({ type: 'session.set_mode', capture_target: 'homework', voice_target: home.state.route === 'vocab' ? 'vocab' : 'chat' });
-    }
+    sessionOpened = true;
+    transport.send({ type: 'session.set_mode', ...routeMode(home.state.route), assistant_enabled: assistantOn });
   }
   panel.head();
-  panel.composer();
+  voiceUI();
+}
+
+/** 助手开着时自动收音；用户主动选了“按住说”或“关闭”时不改动。 */
+async function autoListen() {
+  if (S.mock || !assistantOn || S.d.mode?.voice_mode !== 'vad' || S.voice.micOn) return;
+  if (!(await startMic())) assistantOn = false;
+  voiceUI();
+}
+
+function chatAdded(ev) {
+  if (ev.scope === 'assistant') voiceUI();
+  else panel.chatAdded(ev.scope === 'question' ? ev.question_uid : 'all');
 }
 
 /* ---------- 题目 UI 状态清理 ---------- */
@@ -381,6 +452,10 @@ function handleEvent(ev) {
       if (S.ui.view && !S.d.captures[S.ui.view]) S.ui.view = null;
       if (S.d.recording?.active) S.ui.view = null;
       renderAll();
+      if (first) autoListen();
+      if (sessionOpened) { sessionOpened = false; home.autoStartPosture(); }
+      assistant.render();
+      renderGlow();
       home.onSessionUpdated(t);
       notesView.render();
       vocabView.render();
@@ -405,6 +480,7 @@ function handleEvent(ev) {
     case 'vocab.state':
       applyServerEvent(S.d, ev);
       vocabView.onEvent(ev);
+      assistant.render();
       home.onSessionUpdated(t);
       return;
     case 'vocab.heard':
@@ -429,11 +505,14 @@ function handleEvent(ev) {
       return;
     case 'companion.state':
       applyServerEvent(S.d, ev);
+      renderGlow();
       home.onSessionUpdated(t);
       return;
     case 'companion.alert':
       applyServerEvent(S.d, ev);
-      toast(ev.message || '检测到桌上有手机 · 已先语音提醒小宇', 'alert');
+      // 坐姿由四周光效和弹窗提示，不再叠加提示条。
+      if (ev.kind === 'posture') renderGlow();
+      else toast(ev.message || '检测到桌上有手机 · 已先语音提醒小宇', 'alert');
       home.onSessionUpdated(t);
       return;
     case 'recording.state':
@@ -505,14 +584,14 @@ function handleEvent(ev) {
       if (ev.speaking) { S.voice.partial = ''; S.voice.partialFinal = false; }
       else S.voice.captionAt = Date.now();
       stage.caption();
-      panel.composer();
+      voiceUI();
       vocabView.onVoiceUpdate();
       return;
     case 'asr.partial':
       S.voice.partial = ev.text || '';
       S.voice.captionAt = Date.now();
       stage.caption();
-      panel.composer();
+      voiceUI();
       vocabView.onVoiceUpdate();
       return;
     case 'asr.final':
@@ -520,7 +599,7 @@ function handleEvent(ev) {
       applyServerEvent(S.d, ev);
       if (t === 'asr.final') { S.voice.partial = ev.text || ''; S.voice.partialFinal = true; S.voice.captionAt = Date.now(); stage.caption(); }
       if (ev.client_msg_id) S.ui.pending = S.ui.pending.filter((p) => p.client_msg_id !== ev.client_msg_id);
-      panel.chatAdded(ev.scope === 'question' ? ev.question_uid : 'all');
+      chatAdded(ev);
       return;
     }
     case 'chat.message_start':
@@ -528,16 +607,18 @@ function handleEvent(ev) {
       applyServerEvent(S.d, ev);
       S.ui.streamingMsgs.add(ev.msg_id);
       if (typeof ev.turn_seq === 'number') { S.d.turn_seq = ev.turn_seq; audio.setActive(ev.turn_seq); }
-      panel.chatAdded(ev.scope === 'question' ? ev.question_uid : 'all');
+      chatAdded(ev);
       return;
     case 'chat.delta':
       applyServerEvent(S.d, ev);
-      panel.chatUpdate(ev.msg_id);
+      if (thread('assistant').some((m) => m.msg_id === ev.msg_id)) voiceUI();
+      else panel.chatUpdate(ev.msg_id);
       return;
     case 'chat.message_done':
       applyServerEvent(S.d, ev);
       S.ui.streamingMsgs.delete(ev.msg_id);
-      panel.chatUpdate(ev.msg_id);
+      if (thread('assistant').some((m) => m.msg_id === ev.msg_id)) voiceUI();
+      else panel.chatUpdate(ev.msg_id);
       return;
     case 'tts.start':
       if (typeof ev.turn_seq === 'number' && ev.turn_seq === S.d.turn_seq) audio.setActive(ev.turn_seq, ev.sample_rate);
@@ -545,13 +626,13 @@ function handleEvent(ev) {
     case 'tts.end':
       if (ev.turn_seq === S.d.turn_seq) S.voice.pendingTTS = false;
       audio.ttsEnd(ev.turn_seq);
-      panel.composer();
+      voiceUI();
       vocabView.onVoiceUpdate();
       return;
     case 'voice.duck':
       S.voice.duck = !!ev.on;
       audio.duck(!!ev.on);
-      panel.composer();
+      voiceUI();
       return;
     case 'voice.interrupted':
       applyServerEvent(S.d, ev);
@@ -559,7 +640,7 @@ function handleEvent(ev) {
       S.voice.playing = false;
       S.voice.pendingTTS = false;
       S.voice.duck = false;
-      panel.composer();
+      voiceUI();
       vocabView.onVoiceUpdate();
       return;
     case 'error': {
@@ -601,7 +682,10 @@ function goPane(p) {
 $$('.tabbar button').forEach((b) => b.addEventListener('click', () => goPane(b.dataset.pane)));
 
 /* ---------- 可拖动分栏（同原型） ---------- */
-const LW = { min: 220, max: 420, def: 300 }, RW = { min: 360, max: 720, def: 440 }, MIDMIN = 480;
+// 栏宽随根字号走，字号放大后默认宽度同步变宽
+const REM = parseFloat(getComputedStyle(document.documentElement).fontSize) || 18;
+const rem = (n) => Math.round(n * REM);
+const LW = { min: rem(13), max: rem(24), def: rem(16) }, RW = { min: rem(20), max: rem(36), def: rem(25) }, MIDMIN = 480;
 let lw = +store.get('aixb-lw') || LW.def, rw = +store.get('aixb-rw') || RW.def, effL = lw, effR = rw;
 function applyWidths() {
   const el = $('#app');
@@ -685,4 +769,4 @@ transport.connect();
 if (document.fonts?.ready) document.fonts.ready.then(() => stage.reframe(true));
 
 // 调试/验收入口
-window.__app = { S, handleEvent, transport, audio, app, home };
+window.__app = { S, handleEvent, transport, audio, app, home, usbCam };

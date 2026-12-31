@@ -5,6 +5,7 @@ const COMPANION_LABELS = {
   studying: '专注学习中',
   idle_pen: '停笔思考中',
   phone_detected: '检测到手机',
+  posture_alert: '坐姿不良',
   away: '暂时离座',
   no_camera: '未接入摄像头',
   paused: '陪伴监测已暂停',
@@ -23,6 +24,15 @@ export function defaultCompanion() {
     phone_present: false,
     phone_streak: 0,
     phone_alert_count: 0,
+    posture_active: false,
+    posture_status: 'off',
+    posture_label: '',
+    posture_level: 'off',
+    posture_issues: [],
+    posture_alert_count: 0,
+    posture_distance_cm: null,
+    posture_pitch_deg: null,
+    posture_calibrated: false,
     last_alert_text: '',
     last_alert_at: null,
     detector_backend: 'local_vlm',
@@ -45,18 +55,33 @@ export function formatCompanionView(comp, { mock = false, fallbackElapsedSec = 0
   const c = { ...defaultCompanion(), ...(comp || {}) };
   const enabled = c.enabled !== false;
   const voiceEnabled = c.voice_enabled !== false;
+  const postureActive = Boolean(enabled && c.posture_active);
+  const postureAlert = Boolean(
+    enabled && !c.phone_present && (c.status === 'posture_alert' || (postureActive && c.posture_status === 'alert'))
+  );
   const status = !enabled
     ? 'paused'
     : c.phone_present
       ? 'phone_detected'
-      : (c.status || 'studying');
-  const statusLabel = (c.status === status && c.status_label)
+      : postureAlert
+        ? 'posture_alert'
+        : (c.status || 'studying');
+  let statusLabel = (c.status === status && c.status_label)
     ? c.status_label
     : (COMPANION_LABELS[status] || '专注学习中');
+  if (status === 'posture_alert' && c.posture_label) {
+    statusLabel = c.posture_label;
+  } else if (postureActive && c.posture_status === 'calibrating' && status !== 'phone_detected') {
+    statusLabel = '坐姿校准中';
+  }
 
   let dotTone = 'ok';
-  if (status === 'phone_detected') dotTone = 'danger';
-  else if (status === 'idle_pen' || status === 'away') dotTone = 'warn';
+  if (status === 'phone_detected' || status === 'posture_alert') dotTone = 'danger';
+  else if (
+    status === 'idle_pen'
+    || status === 'away'
+    || (postureActive && (c.posture_status === 'warning' || c.posture_status === 'calibrating'))
+  ) dotTone = 'warn';
   else if (status === 'no_camera' || status === 'paused') dotTone = 'off';
 
   const seatedSec = (mock && !c.seated_seconds && enabled)
@@ -66,6 +91,7 @@ export function formatCompanionView(comp, { mock = false, fallbackElapsedSec = 0
     ? Math.max(0, Math.floor(fallbackElapsedSec))
     : Math.max(0, Math.floor(Number(c.focused_seconds) || 0));
   const phoneAlertCount = Math.max(0, Math.floor(Number(c.phone_alert_count) || 0));
+  const postureAlertCount = Math.max(0, Math.floor(Number(c.posture_alert_count) || 0));
   const phonePresent = Boolean(enabled && (c.phone_present || status === 'phone_detected'));
 
   const chips = [{ cls: enabled ? 'privacy' : 'off', text: '端侧本地监测 · 画面不出设备' }];
@@ -77,6 +103,13 @@ export function formatCompanionView(comp, { mock = false, fallbackElapsedSec = 0
   } else if (status === 'away') {
     chips.push({ cls: 'warn', text: '离座暂停计时' });
   }
+  if (postureAlertCount > 0) {
+    chips.push({ cls: postureAlert ? 'danger' : 'warn', text: `坐姿提醒 ${postureAlertCount} 次` });
+  }
+
+  const defaultBanner = postureAlert
+    ? (voiceEnabled ? `检测到${c.posture_label || '坐姿不良'} · 已先语音提醒小宇` : `检测到${c.posture_label || '坐姿不良'}`)
+    : (voiceEnabled ? '检测到桌上有手机 · 已先语音提醒小宇' : '检测到桌上有手机');
 
   return {
     enabled,
@@ -90,7 +123,12 @@ export function formatCompanionView(comp, { mock = false, fallbackElapsedSec = 0
     focusedMinutes: Math.floor(focusedSec / 60),
     phonePresent,
     phoneAlertCount,
-    bannerText: c.last_alert_text || (voiceEnabled ? '检测到桌上有手机 · 已先语音提醒小宇' : '检测到桌上有手机'),
+    postureActive,
+    postureAlert,
+    postureAlertCount,
+    postureCalibrated: Boolean(c.posture_calibrated),
+    alertActive: phonePresent || postureAlert,
+    bannerText: c.last_alert_text || defaultBanner,
     chips,
   };
 }
@@ -151,7 +189,7 @@ export function applyServerEvent(d, ev) {
     d.events.push(omit(ev, 'type'));
     d.events = d.events.slice(-200);
   } else if (typ === 'chat.user_message' || typ === 'asr.final' || typ === 'chat.message_start') {
-    const key = ev.scope === 'question' ? ev.question_uid : 'all';
+    const key = ev.scope === 'question' ? ev.question_uid : ev.scope === 'assistant' ? 'assistant' : 'all';
     const msg = { ...ev, role: ev.role || 'user', text: ev.text || '', interrupted: false, is_barge_in: ev.is_barge_in || false };
     (d.threads[key] || (d.threads[key] = [])).push(msg);
     d.threads[key] = d.threads[key].slice(-100);
@@ -194,14 +232,26 @@ export function applyServerEvent(d, ev) {
     d.companion = { ...defaultCompanion(), ...(d.companion || {}), ...omit(ev, 'type') };
   } else if (typ === 'companion.alert') {
     const comp = d.companion || (d.companion = defaultCompanion());
-    if (typeof ev.count === 'number') comp.phone_alert_count = ev.count;
+    if (ev.kind === 'posture') {
+      if (typeof ev.count === 'number') comp.posture_alert_count = ev.count;
+      if (Array.isArray(ev.issues)) comp.posture_issues = ev.issues;
+      comp.posture_active = true;
+      comp.posture_status = 'alert';
+      if (ev.label) comp.posture_label = ev.label;
+      if (!comp.phone_present) {
+        comp.status = 'posture_alert';
+        comp.status_label = ev.label || COMPANION_LABELS.posture_alert;
+      }
+    } else {
+      if (typeof ev.count === 'number') comp.phone_alert_count = ev.count;
+      if (ev.kind === 'phone') {
+        comp.phone_present = true;
+        comp.status = 'phone_detected';
+        comp.status_label = COMPANION_LABELS.phone_detected;
+      }
+    }
     if (ev.message) comp.last_alert_text = ev.message;
     if (ev.ts) comp.last_alert_at = ev.ts;
-    if (ev.kind === 'phone') {
-      comp.phone_present = true;
-      comp.status = 'phone_detected';
-      comp.status_label = COMPANION_LABELS.phone_detected;
-    }
   }
 }
 

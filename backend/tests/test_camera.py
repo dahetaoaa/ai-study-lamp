@@ -62,3 +62,84 @@ def test_camera_orientation_and_preview(monkeypatch, tmp_path, source):
     )
     assert camera.preview() == (1, b"\x01\x02\x03")
     assert capture.released is (source == "camera")
+
+
+def test_camera_browser_stream_lifecycle(tmp_path):
+    camera = Camera(SimpleNamespace(
+        camera_backend="mock",
+        camera_index=-1,
+        camera_width=640,
+        camera_height=480,
+        mock_captures_dir=tmp_path,
+    ))
+    assert camera.backend == "mock"
+
+    sid1 = camera.begin_browser_stream()
+    assert camera.backend == "browser"
+    frame1 = np.full((120, 160, 3), 200, dtype=np.uint8)
+    seq1 = camera.push_browser_frame(sid1, frame1)
+    assert seq1 == 1
+    assert camera.latest().shape == (120, 160, 3)
+
+    # 新连接接管后，旧连接推帧和关闭不得覆盖或释放新连接。
+    sid2 = camera.begin_browser_stream()
+    assert camera.push_browser_frame(sid1, frame1) is None
+    assert camera.end_browser_stream(sid1) is False
+    assert camera.backend == "browser"
+
+    frame2 = np.full((240, 320, 3), 120, dtype=np.uint8)
+    seq2 = camera.push_browser_frame(sid2, frame2)
+    assert seq2 == 2
+    assert camera.latest().shape == (240, 320, 3)
+
+    assert camera.end_browser_stream(sid2) is True
+    assert camera.backend == "mock"
+
+
+def test_ws_camera_ingest_and_capture_endpoint(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        _env_file=None,
+        camera_backend="mock",
+        auto_capture=False,
+        tts_provider="mock",
+        templates_dir=tmp_path,
+        homework_mistakes_path=tmp_path / "mistakes.json",
+    )
+    img = np.full((240, 320, 3), 240, dtype=np.uint8)
+    ok, encoded = cv2.imencode(".jpg", img)
+    assert ok
+    jpeg_bytes = encoded.tobytes()
+
+    with TestClient(create_app(settings)) as client:
+        with client.websocket_connect("/ws/camera") as ws:
+            ready = ws.receive_json()
+            assert ready["type"] == "camera.ready"
+            assert ready["backend"] == "browser"
+
+            ws.send_bytes(jpeg_bytes)
+            ack = ws.receive_json()
+            assert ack["type"] == "camera.ack"
+            assert ack["width"] == 320 and ack["height"] == 240
+
+            health = client.get("/api/health").json()
+            assert health["camera"]["backend"] == "browser"
+            assert health["camera"]["res"] == [320, 240]
+
+        # 断开 WebSocket 后恢复本地 mock 后端
+        health_after = client.get("/api/health").json()
+        assert health_after["camera"]["backend"] == "mock"
+
+        resp = client.post(
+            "/api/camera/capture",
+            data={"target": "homework", "grade": "false"},
+            files={"file": ("usb-capture.jpg", jpeg_bytes, "image/jpeg")},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body.get("capture_id")
+

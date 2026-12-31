@@ -33,22 +33,28 @@ export function createPanel(app) {
   function head() {
     const q = sel();
     $('#back').disabled = !q;
-    ta.placeholder = q ? '针对这道题继续追问…' : '问问今晚整体的学习情况…';
+    ta.placeholder = q ? '问问这道题…' : '问问今晚的学习情况…';
+    const pBadge = $('#pBadge');
     if (!q) {
-      $('#pTitle').textContent = '台灯动态';
-      $('#pMeta').textContent = S.mock ? '回放 · 契约事件' : S.conn === 'open' ? '台灯 · 实时' : '台灯 · 离线';
+      $('#pTitle').textContent = '动态';
+      $('#pMeta').textContent = '';
+      if (pBadge) pBadge.hidden = true;
       return;
     }
     const c = S.d.captures[q.capture_id];
     $('#pTitle').textContent = `${subjectName(c?.subject)} 第${q.no}题`;
-    const v = viewStatus(q);
-    const meta = {
-      judging: '判定中', idle: '待批改', failed: '判题失败 · 可重拍重试', blank: '未作答',
-      review: '作文点评', uncertain: '待确认 · 暂不判对错', listen: '听力 · 不批改',
-      right: q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地秒判' : '云端判题',
-      wrong: q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地秒判' : '云端判题',
-    }[v] || '';
-    $('#pMeta').textContent = meta;
+    $('#pMeta').textContent = '';
+    if (pBadge) {
+      const v = viewStatus(q);
+      const map = { right: ['ok', '正确'], wrong: ['bad', '错题'], blank: ['muted', '未答'], judging: ['muted', '判定中'] }[v];
+      if (map) {
+        pBadge.hidden = false;
+        pBadge.className = `p-badge ${map[0]}`;
+        pBadge.textContent = map[1];
+      } else {
+        pBadge.hidden = true;
+      }
+    }
   }
 
   /* ---------- 未选题：进度 + 动态 ---------- */
@@ -63,7 +69,7 @@ export function createPanel(app) {
         qs.map((q) => `<span class="sd st-${viewStatus(q)}" title="第${esc(q.no)}题"></span>`).join('') + `</span><span class="sc">${sc}</span></div>`;
     }).join('');
     const last = [...caps].reverse().find((c) => c.grade_result);
-    return `<section class="blk" id="progBlk"><div class="blk-h"><span>批改进度</span><span class="r">逐题实时</span></div><div class="prog">${rows}</div>` +
+    return `<section class="blk" id="progBlk"><div class="blk-h"><span>进度</span></div><div class="prog">${rows}</div>` +
       (last ? `<p class="sum">${esc(last.grade_result.summary_text || '')}</p>` : '') + '</section>';
   }
   function evHTML(e, fresh) {
@@ -75,30 +81,29 @@ export function createPanel(app) {
     if (!q.passage) return '';
     const open = S.ui.passageOpen?.has(q.passage_id) ? ' open' : '';
     const first = plain(q.passage).slice(0, 36);
-    return `<section class="blk"><details class="passage" data-pid="${esc(q.passage_id || '')}"${open}><summary>原文<span class="muted">${esc(first)}…</span><span class="r">${q.passage.length}字</span></summary>` +
+    return `<section class="blk"><details class="passage" data-pid="${esc(q.passage_id || '')}"${open}><summary>原文<span class="muted">${esc(first)}…</span></summary>` +
       `<div class="ptx">${rich(q.passage)}</div></details></section>`;
   }
   function stemHTML(q) {
     const opts = Array.isArray(q.options) && q.options.length ? `<div class="opts">${q.options.map((o) => `<span>${rich(o)}</span>`).join('')}</div>` : '';
-    const tag = q.qtype === 'listening' ? '听力 · 不批改' : q.qtype === 'writing' ? '书面表达' : q.tag || '';
-    return `<section class="blk"><div class="blk-h"><span>题目</span><span class="r">${esc(tag)}</span></div><div class="stem">${rich(q.stem || q.short_stem || '')}</div>${opts}</section>`;
+    return `<section class="blk"><div class="stem">${rich(q.stem || q.short_stem || '')}</div>${opts}</section>`;
   }
   function ocrHTML(q) {
     if (q.qtype === 'listening') return '';
     let inner;
     if (q.student_lines || q.student_raw !== undefined) {
-      if (q.is_blank) inner = '<p class="muted">答题区是空白的，没有识别到手写内容。</p>';
+      if (q.is_blank) inner = '<p class="muted">未识别到手写内容</p>';
       else {
         const lines = q.student_lines && q.student_lines.length ? q.student_lines : [{ text: q.student_raw || '', latex: null, low_confidence: false }];
         const low = lines.some((l) => l.low_confidence);
         inner = '<div class="ocr">' + lines.map((l) => {
           const v = l.latex ? tex(l.latex) : rich(l.text);
           return `<div class="o-row"><span class="o-k">手写</span><span class="o-v h"><span class="hwv">${l.low_confidence ? `<mark class="lc">${v}</mark>` : v}</span></span></div>`;
-        }).join('') + (low ? '<div class="o-row"><span></span><span class="lc-note">黄色部分识别不确定，请孩子确认</span></div>' : '') + '</div>';
+        }).join('') + (low ? '<div class="o-row"><span></span><span class="lc-note">请确认标黄字符</span></div>' : '') + '</div>';
       }
-    } else if (q.status === 'judging') inner = '<p class="vd wait"><span class="sd st-judging"></span>正在识别手写…</p>';
-    else inner = '<p class="muted">还没有识别这道题的手写内容。</p>';
-    return `<section class="blk"><div class="blk-h"><span>识别原文</span><span class="r">浅底为手写</span></div>${inner}</section>`;
+    } else if (q.status === 'judging') inner = '<p class="vd wait"><span class="sd st-judging"></span>识别中…</p>';
+    else inner = '<p class="muted">等待识别</p>';
+    return `<section class="blk"><div class="blk-h"><span>识别原文</span></div>${inner}</section>`;
   }
   function kv(rows) {
     return '<dl class="kv">' + rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') + '</dl>';
@@ -109,28 +114,28 @@ export function createPanel(app) {
     const ref = !q.model_answer && q.reference_display ? rich(q.reference_display) : '';
     const ai = q.model_answer ? ['AI解答', rich(q.model_answer)] : null;
     let h;
-    if (v === 'listen') h = '<p class="vd wait">听力题不批改，也不在图上画标记。</p>';
+    if (v === 'listen') h = '<p class="vd wait">听力题</p>';
     else if (v === 'judging') h = '<p class="vd wait"><span class="sd st-judging"></span>判定中…</p>';
-    else if (v === 'failed') h = '<p class="vd fail">识别或判题服务暂时失败，可以重拍这一页重试</p>' + kv([tag && ['考点', tag]]);
-    else if (v === 'uncertain') h = '<p class="vd wait">待确认 · 暂不判对错</p>' + kv([
+    else if (v === 'failed') h = '<p class="vd fail">判题失败，可重拍重试</p>' + kv([tag && ['考点', tag]]);
+    else if (v === 'uncertain') h = '<p class="vd wait">待确认</p>' + kv([
       ['识别内容', rich(q.student_display || q.student_raw || '')],
       q.error_note && ['需确认', rich(q.error_note)], ai]);
-    else if (v === 'idle') h = '<p class="vd wait"><span class="sd st-idle"></span>已识别，等待批改</p>';
-    else if (v === 'right') h = `<p class="vd ok">${IC.ok}正确</p>` + kv([['学生答案', rich(q.student_display || q.student_raw || '')], ref && ['正确答案', ref], ai, tag && ['考点', tag]]);
+    else if (v === 'idle') h = '<p class="vd wait"><span class="sd st-idle"></span>等待批改</p>';
+    else if (v === 'right') h = `<p class="vd ok">${IC.ok}正确</p>` + kv([['学生答案', rich(q.student_display || q.student_raw || '')], ref && ['正确答案', ref], ai]);
     else if (v === 'wrong') h = `<p class="vd no">${IC.no}错误</p>` + kv([
       ['学生答案', `<s>${rich(q.student_display || q.student_raw || '')}</s>`], ref && ['正确答案', ref], ai,
-      q.error_step_desc && ['出错步骤', rich(q.error_step_desc)], q.error_note && ['批注', `<span style="color:var(--red)">${rich(q.error_note)}</span>`], tag && ['考点', tag]]);
-    else if (v === 'blank') h = `<p class="vd blank">${IC.blank}未作答</p>` + kv([tag && ['考点', tag]]);
-    else if (v === 'review') h = `<p class="vd review">${IC.review}作文点评</p>` + kv([['说明', '<span class="muted">作文按要点点评，不判对错，不计入统计</span>'], tag && ['考点', tag]]);
+      q.error_step_desc && ['出错步骤', rich(q.error_step_desc)], q.error_note && ['批注', `<span style="color:var(--red)">${rich(q.error_note)}</span>`]]);
+    else if (v === 'blank') h = `<p class="vd blank">${IC.blank}未作答</p>`;
+    else if (v === 'review') h = `<p class="vd review">${IC.review}作文点评</p>`;
     else h = '<p class="vd wait">等待识别</p>';
-    return `<section class="blk" id="vdBlk"><div class="blk-h"><span>判定</span><span class="r">${q.source === 'bank' ? '题库秒判' : q.source === 'local' ? '本地规则' : q.source === 'cloud_llm' ? '云端模型' : ''}</span></div>${h}</section>`;
+    return `<section class="blk vd-blk st-${esc(v)}" id="vdBlk"><div class="blk-h"><span>判定</span><span class="r" hidden>${q.source === 'bank' ? '题库秒判' : ''}</span></div>${h}</section>`;
   }
   function diagHTML(q) {
     const d = q.step_diagnosis;
     if (!d || viewStatus(q) !== 'wrong') return '';
     const set = (els, lost) => '<span class="set"><span class="bk">{</span>' +
       [...(Array.isArray(lost) ? lost : []).map((e) => `<span class="el lost">${esc(e)}</span>`), ...(Array.isArray(els) ? els : []).map((e) => `<span class="el">${esc(e)}</span>`)].join('<span class="cm">,</span>') + '<span class="bk">}</span></span>';
-    return '<section class="blk"><div class="blk-h"><span>步骤诊断</span><span class="r">前后解集对比</span></div><div class="dg">' +
+    return '<section class="blk"><div class="blk-h"><span>步骤诊断</span></div><div class="dg">' +
       (d.orig_expr ? `<div class="dg-row"><span class="dg-l">原式</span><span class="dg-e">${tex(d.orig_expr)}</span>${set(d.orig_roots)}</div>` : '') +
       (d.operation ? `<div class="dg-op"><span class="rail"></span><span>${rich(d.operation)}</span></div>` : '') +
       (d.next_expr ? `<div class="dg-row bad"><span class="dg-l">下一步</span><span class="dg-e">${tex(d.next_expr)}</span>${set(d.next_roots, d.lost_roots)}</div>` : '') +
@@ -141,7 +146,7 @@ export function createPanel(app) {
     const t = q.explain_text || '';
     if (!t) {
       if (viewStatus(q) === 'blank') return '<span class="muted">未作答</span>';
-      return streaming ? '<span class="muted">正在生成讲解</span><span class="caret"></span>' : '<span class="muted">判定完成后，这里会给出讲解。</span>';
+      return streaming ? '<span class="muted">生成中</span><span class="caret"></span>' : '<span class="muted">—</span>';
     }
     return rich(t) + (streaming ? '<span class="caret"></span>' : '');
   }
@@ -149,10 +154,10 @@ export function createPanel(app) {
     if (q.qtype === 'listening') return '';
     const v = viewStatus(q);
     if (v === 'blank' && !q.explain_text) {
-      return '<section class="blk" id="exBlk"><div class="blk-h"><span>状态</span></div><div class="explain" id="explain"><span class="muted">未作答</span></div></section>';
+      return '<section class="blk" id="exBlk"><div class="explain" id="explain"><span class="muted">未作答</span></div></section>';
     }
-    const title = { wrong: 'AI讲解', right: '解析', blank: '状态', review: '作文点评', failed: '参考解析' }[v] || 'AI讲解';
-    return `<section class="blk" id="exBlk"><div class="blk-h"><span>${title}</span><span class="r">${v === 'wrong' || v === 'judging' ? '云端讲解 · 流式' : ''}</span></div><div class="explain" id="explain">${explainInner(q)}</div></section>`;
+    const title = { wrong: '讲解', right: '解析', blank: '状态', review: '点评', failed: '解析' }[v] || '讲解';
+    return `<section class="blk" id="exBlk"><div class="blk-h"><span>${title}</span></div><div class="explain" id="explain">${explainInner(q)}</div></section>`;
   }
   function boardHTML(steps) {
     if (!Array.isArray(steps) || !steps.length) return '';
@@ -205,7 +210,7 @@ export function createPanel(app) {
 
     const inlineInputHTML = isChoice
       ? ''
-      : `<input type="text" class="var-in" data-var-input="${esc(vid)}" value="${esc(draft)}" placeholder="输入答案，如 2, 4（也可打印后放回台灯批改）" aria-label="输入变式题答案"${busy ? ' disabled' : ''}>`;
+      : `<input type="text" class="var-in" data-var-input="${esc(vid)}" value="${esc(draft)}" placeholder="输入答案" aria-label="输入变式题答案"${busy ? ' disabled' : ''}>`;
 
     let feedbackHTML = '';
     if (v.status === 'right') {
@@ -214,7 +219,7 @@ export function createPanel(app) {
         : '';
       feedbackHTML = `<div class="var-fb ok">回答正确（作答：${esc(v.student_answer || draft)}）${esc(mGain)}</div>`;
     } else if (v.status === 'wrong') {
-      feedbackHTML = `<div class="var-fb wrong">作答「${esc(v.student_answer || draft)}」尚不正确，请结合防错提示再试一次，或展开参考解答核对。</div>`;
+      feedbackHTML = `<div class="var-fb wrong">作答「${esc(v.student_answer || draft)}」不正确，再试一次</div>`;
     }
 
     const stepsList = Array.isArray(v.solution_steps) ? v.solution_steps : [];
@@ -240,7 +245,7 @@ export function createPanel(app) {
       `<div class="var-check-row">${inlineInputHTML}` +
         `<button type="button" class="mini on" data-var-check="${esc(vid)}"${busy ? ' disabled' : ''}>${busy ? '核对中…' : '核对答案'}</button>` +
         `<button type="button" class="mini" data-var-print="${esc(vid)}">打印小票</button>` +
-        `<button type="button" class="mini var-sol-btn" data-var-sol="${esc(vid)}" aria-expanded="${solOpen}">查看参考解答 ${solOpen ? '▴' : '▾'}</button>` +
+        `<button type="button" class="mini var-sol-btn" data-var-sol="${esc(vid)}" aria-expanded="${solOpen}">查看参考解答</button>` +
       `</div>` +
       solBodyHTML +
     `</article>`;
@@ -262,10 +267,8 @@ export function createPanel(app) {
         : '生成同考点变式题';
 
     return `<section class="blk var-blk" id="varBlk">` +
-      `<div class="blk-h"><span>变式巩固练习</span><span class="r">小票手写回拍 / 屏幕秒核</span></div>` +
       `<div class="var-head-act">` +
         `<button type="button" class="${btnCls}" data-var-gen="${esc(q.question_uid)}"${isGenerating ? ' disabled' : ''}>${esc(btnLabel)}</button>` +
-        (isWrong && !list.length ? `<span class="var-hint">保留相同易错陷阱 · 经 SymPy / 双模型验算通过后出题</span>` : '') +
       `</div>` +
       (list.length ? `<div class="var-list">${list.map(variantCardHTML).join('')}</div>` : '') +
     `</section>`;
@@ -473,22 +476,21 @@ export function createPanel(app) {
   function msgHTML(m) {
     if (m.role === 'user') {
       const viaVoice = !!m.utterance_id;
-      return `<div class="m-kid${m.pending ? ' pending' : ''}" data-mid="${esc(m.msg_id || m.client_msg_id)}"><span class="tx">${esc(m.text)}</span>` +
-        (m.is_barge_in ? '<span class="chip red">打断</span>' : '') + (viaVoice && !m.is_barge_in ? '<span class="chip">语音</span>' : '') + '</div>';
+      return `<div class="m-kid${m.pending ? ' pending' : ''}" data-mid="${esc(m.msg_id || m.client_msg_id)}"><div class="m-kid-bubble"><span class="tx">${esc(m.text)}</span>` +
+        (m.is_barge_in ? '<span class="chip red">打断</span>' : '') + (viaVoice && !m.is_barge_in ? '<span class="chip">语音</span>' : '') + `</div><span class="m-av kid-av" aria-hidden="true">宇</span></div>`;
     }
     const streaming = S.ui.streamingMsgs.has(m.msg_id);
     return `<div class="m-ai${!m.text && streaming ? ' pending' : ''}" data-mid="${esc(m.msg_id)}">${aiInner(m, streaming)}</div>`;
   }
   function aiInner(m, streaming) {
     const t = m.text ? rich(m.text) : streaming ? '思考中…' : m.interrupted ? '……' : '';
-    return `<div class="tx">${t}</div>${streaming ? '<span class="caret"></span>' : ''}${m.interrupted ? '<span class="chip">被打断</span>' : ''}` +
-      (Array.isArray(m.board_steps) && m.board_steps.length ? `<div class="board">${m.board_steps.map((b, i) => `<div class="bd"><span class="n">${i + 1}</span><span class="m">${tex(b.latex || '')}</span><span class="l">${esc(b.label || '')}</span></div>`).join('')}</div>` : '');
+    return `<span class="m-av ai-av" aria-hidden="true">师</span><div class="m-ai-rail"><div class="tx">${t}</div>${streaming ? '<span class="caret"></span>' : ''}${m.interrupted ? '<span class="chip">被打断</span>' : ''}` +
+      (Array.isArray(m.board_steps) && m.board_steps.length ? `<div class="board">${m.board_steps.map((b, i) => `<div class="bd"><span class="n">${i + 1}</span><span class="m">${tex(b.latex || '')}</span><span class="l">${esc(b.label || '')}</span></div>`).join('')}</div>` : '') + `</div>`;
   }
   function threadHTML(key) {
     const msgs = thread(key).concat(S.ui.pending.filter((p) => p.key === key).map((p) => ({ role: 'user', text: p.text, client_msg_id: p.client_msg_id, pending: true })));
-    const ph = key === 'all' ? '可以问问今晚整体的学习情况' : '对这道题有疑问？直接说或在下面输入';
-    return `<section class="blk" id="chatBlk"><div class="blk-h"><span>对话</span><span class="r">${key === 'all' ? '今晚的学习情况' : '追问 · 可随时打断'}</span></div>` +
-      `<div class="chat" id="thread" data-key="${esc(key)}" data-ph="${ph}">${msgs.map(msgHTML).join('')}</div></section>`;
+    if (!msgs.length && key !== 'all') return '';
+    return `<section class="blk" id="chatBlk"><div class="chat" id="thread" data-key="${esc(key)}" data-ph="">${msgs.map(msgHTML).join('')}</div></section>`;
   }
 
   function kpBridgeHTML(q) {
@@ -499,14 +501,10 @@ export function createPanel(app) {
     const kp = resolveQuestionKnowledge(q, cap);
     const isWrong = v === 'wrong';
     return `<section class="blk kp-bridge-blk${isWrong ? ' wrong' : ''}">` +
-      `<div class="kp-bridge-row">` +
-        `<button type="button" class="kp-bridge-link" data-jump-kg="${esc(q.question_uid)}" title="在知识图谱中定位并展开细化考点">` +
-          `<span class="kpb-lbl">对应知识点</span>` +
-          `<strong class="kpb-path">${esc(kp.macroTitle)} › ${esc(kp.sectionTitle)}</strong>` +
-          `<span class="kpb-go">看图谱 →</span>` +
-        `</button>` +
-      `</div>` +
-      (isWrong && kp.keyPoints?.[0] ? `<p class="kp-bridge-tip">要点：${esc(kp.keyPoints[0])}</p>` : '') +
+      `<button type="button" class="kp-bridge-link" data-jump-kg="${esc(q.question_uid)}">` +
+        `<strong class="kpb-path">${esc(kp.macroTitle)} · ${esc(kp.sectionTitle)}</strong>` +
+        `<span class="kpb-go">知识图谱</span>` +
+      `</button>` +
     `</section>`;
   }
 
@@ -515,7 +513,7 @@ export function createPanel(app) {
     if (!inner) return '';
     const open = S.ui.detailOpen?.has(q.question_uid) ? ' open' : '';
     return `<details class="blk sub-fold" data-detail-uid="${esc(q.question_uid)}"${open}>` +
-      `<summary class="sub-fold-sum"><span>手写识别与分步板书详情</span><span class="r">展开查看 ▾</span></summary>` +
+      `<summary class="sub-fold-sum"><span>识别与板书</span><span class="r">▾</span></summary>` +
       `<div class="sub-fold-body">${inner}</div>` +
     `</details>`;
   }
@@ -531,8 +529,8 @@ export function createPanel(app) {
     if (!q) {
       h += progHTML();
       const evs = S.d.events.slice().reverse();
-      h += `<section class="blk"><div class="blk-h"><span>今晚</span><span class="r">最新在上</span></div>` +
-        (evs.length ? `<ol class="tl" id="tl">${evs.map((e, i) => evHTML(e, i === 0 && S.ui.freshEvent === e.id)).join('')}</ol>` : '<p class="muted">台灯已就绪。把作业纸放到台灯下就会自动开始。</p>') + '</section>';
+      h += `<section class="blk">` +
+        (evs.length ? `<ol class="tl" id="tl">${evs.map((e, i) => evHTML(e, i === 0 && S.ui.freshEvent === e.id)).join('')}</ol>` : '<p class="muted">等待放入作业</p>') + '</section>';
       if (thread('all').length || S.ui.pending.some((p) => p.key === 'all')) h += threadHTML('all');
     } else {
       h += passageHTML(q) + stemHTML(q) + verdictHTML(q) + kpBridgeHTML(q) + explainHTML(q) + variantSectionHTML(q) + secondaryDetailsHTML(q) + threadHTML(q.question_uid);
@@ -623,12 +621,28 @@ export function createPanel(app) {
       cVoice.querySelector('.wave').classList.toggle('duck', who === 'ai' && v.duck);
       cVoice.querySelector('.vlabel').textContent = label;
     }
+    const quickEl = $('#quickAsks');
+    if (quickEl) {
+      const q = sel();
+      if (q && !busy && q.qtype !== 'listening') {
+        const v = viewStatus(q);
+        const prompts = v === 'wrong'
+          ? ['错在哪一步？', '换种解法', '总结易错点']
+          : v === 'blank'
+            ? ['给个思路', '第一步怎么做']
+            : ['关键考点', '同类变式思路'];
+        quickEl.hidden = false;
+        quickEl.innerHTML = prompts.map((p) => `<button type="button" class="qa-chip" data-quick-ask="${esc(p)}">${esc(p)}</button>`).join('');
+      } else {
+        quickEl.hidden = true;
+      }
+    }
+
     // 麦克风提示
     let hintText = '', warn = false;
-    if (sup === 'insecure' && mode !== 'off') { hintText = '麦克风需要 HTTPS：请用 localhost 打开，或按 deploy/gen_lan_cert.sh 配置证书。文字提问不受影响。'; warn = true; }
-    else if (sup === 'unsupported' && mode !== 'off') { hintText = '当前浏览器不支持麦克风采集，可用文字提问。'; warn = true; }
+    if (sup === 'insecure' && mode !== 'off') { hintText = '麦克风需要 HTTPS'; warn = true; }
+    else if (sup === 'unsupported' && mode !== 'off') { hintText = '浏览器不支持麦克风'; warn = true; }
     else if (app.micError) { hintText = app.micError; warn = true; }
-    else if (S.mock) hintText = '回放模式：语音与对话为脚本事件，麦克风不会上传。';
     hint.hidden = !hintText;
     hint.textContent = hintText;
     hint.classList.toggle('warn', warn);
@@ -646,6 +660,10 @@ export function createPanel(app) {
   sendBtn.addEventListener('click', () => {
     if (sendBtn.classList.contains('stop')) app.stopChat();
     else if (app.sendChat(ta.value)) { ta.value = ''; autoGrow(); }
+  });
+  $('#quickAsks')?.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('[data-quick-ask]');
+    if (btn) app.sendChat(btn.dataset.quickAsk);
   });
   $('#back').addEventListener('click', () => { app.select(null); if (app.narrow()) app.goPane('list'); });
   $$('#vmode button').forEach((b) => b.addEventListener('click', () => app.setVoiceMode(b.dataset.mode)));

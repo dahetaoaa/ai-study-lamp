@@ -95,4 +95,25 @@ def test_knowledge_api_and_live_session_fusion(tmp_path):
         assert r_en.status_code == 200
         assert r_en.json()["subject"] == "en"
 
+        # 七年级上册至九年级下册进度切换校验
+        r_m7a = client.get("/api/knowledge/graph/math?term=7a")
+        assert r_m7a.status_code == 200
+        m7a = r_m7a.json()
+        assert m7a["term"] == "7a"
+        assert m7a["current"]["book_title"] == "七年级上册"
+        assert m7a["current"]["section_code"] == "3.2"
+        assert m7a["macro_graph"]["current_macro_id"] == "mn_lin_eq"
+        assert m7a["stats"]["lit_nodes"] < math_live["stats"]["lit_nodes"]
+
+        r_e9b = client.get("/api/knowledge/graph/en?term=9b")
+        assert r_e9b.status_code == 200
+        e9b = r_e9b.json()
+        assert e9b["term"] == "9b"
+        assert e9b["current"]["display_book_title"] == "九年级下册"
+        assert e9b["current"]["unit_id"] == "en_9_u12"
+
+        r_ov_8a = client.get("/api/knowledge/overview?term=8a")
+        assert r_ov_8a.status_code == 200
+        assert r_ov_8a.json()["student"]["grade"] == "八年级"
+
         assert client.get("/api/knowledge/graph/physics").status_code == 404

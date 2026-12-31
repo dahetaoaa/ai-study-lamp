@@ -31,7 +31,7 @@ class Session:
                 "auto_grade": self.settings.auto_grade,
                 "voice_mode": self.settings.voice_mode,
                 "capture_target": "homework",
-                "voice_target": "chat",
+                "voice_target": "chat",  # chat 讲题 | vocab 背单词 | assistant 全局助手
             },
             "turn_seq": 0,
             "active_capture_id": None,
@@ -120,7 +120,8 @@ class Session:
             d["events"].append({k: v for k, v in event.items() if k != "type"})
             d["events"] = d["events"][-200:]
         elif typ in ("chat.user_message", "asr.final", "chat.message_start"):
-            key = event.get("question_uid") if event.get("scope") == "question" else "all"
+            scope = event.get("scope")
+            key = event.get("question_uid") if scope == "question" else "assistant" if scope == "assistant" else "all"
             msg = {
                 **event,
                 "role": event.get("role", "user"),
@@ -183,16 +184,29 @@ class Session:
             }
         elif typ == "companion.alert":
             comp = d.setdefault("companion", default_companion_state(self.settings))
-            if "count" in event:
-                comp["phone_alert_count"] = event["count"]
+            if event.get("kind") == "posture":
+                if "count" in event:
+                    comp["posture_alert_count"] = event["count"]
+                if event.get("issues") is not None:
+                    comp["posture_issues"] = list(event["issues"])
+                comp["posture_active"] = True
+                comp["posture_status"] = "alert"
+                if event.get("label"):
+                    comp["posture_label"] = event["label"]
+                if not comp.get("phone_present"):
+                    comp["status"] = "posture_alert"
+                    comp["status_label"] = event.get("label") or STATUS_LABELS["posture_alert"]
+            else:
+                if "count" in event:
+                    comp["phone_alert_count"] = event["count"]
+                if event.get("kind") == "phone":
+                    comp["phone_present"] = True
+                    comp["status"] = "phone_detected"
+                    comp["status_label"] = STATUS_LABELS["phone_detected"]
             if "message" in event:
                 comp["last_alert_text"] = event["message"]
             if "ts" in event:
                 comp["last_alert_at"] = event["ts"]
-            if event.get("kind") == "phone":
-                comp["phone_present"] = True
-                comp["status"] = "phone_detected"
-                comp["status_label"] = STATUS_LABELS["phone_detected"]
 
     async def timeline(self, kind, text):
         await self.emit(

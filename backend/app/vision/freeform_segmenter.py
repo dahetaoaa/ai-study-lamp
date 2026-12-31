@@ -498,10 +498,18 @@ def _row_has_multi_labels(row: dict) -> bool:
     return cnt >= 2
 
 
-def _find_cloze_qno_span(text: str, qn: str) -> tuple[int, int] | None:
-    """在完形短文文本中定位题号 qn（兼容 _36_、__36__、_37_.、“41、$ 42 $、$ ^{43} $、裸数字等）。"""
+def _cloze_tex_pattern(qn: str) -> str:
     esc = re.escape(qn)
-    m_tex = re.search(rf"\$\s*(?:\^\s*\{{?\s*{esc}\s*\}}?|{esc})\s*\$", text)
+    return (
+        rf"\$\s*(?:\\underline\s*\{{\s*(?:\\?_|\s)*{esc}(?:\\?_|\s)*\}}"
+        rf"|\^\s*\{{?\s*{esc}\s*\}}?|{esc})\s*\$"
+    )
+
+
+def _find_cloze_qno_span(text: str, qn: str) -> tuple[int, int] | None:
+    """在完形短文文本中定位题号 qn（兼容 _36_、__36__、_37_.、“41、$ 42 $、$ ^{43} $、$\\underline{40}$、裸数字等）。"""
+    esc = re.escape(qn)
+    m_tex = re.search(_cloze_tex_pattern(qn), text)
     if m_tex:
         return m_tex.span()
     m_plain = re.search(
@@ -516,7 +524,7 @@ def _find_cloze_qno_span(text: str, qn: str) -> tuple[int, int] | None:
 def _sub_cloze_qno(text: str, qn: str, repl: str) -> str:
     """将完形短文内的各形态题号替换为统一占位符 repl（保留句末标点与前导引号）。"""
     esc = re.escape(qn)
-    out = re.sub(rf"\$\s*(?:\^\s*\{{?\s*{esc}\s*\}}?|{esc})\s*\$", repl, text)
+    out = re.sub(_cloze_tex_pattern(qn), repl, text)
     if out != text:
         return out
     return re.sub(

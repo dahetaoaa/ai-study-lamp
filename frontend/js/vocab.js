@@ -117,10 +117,9 @@ export function createVocabView(app) {
       ? books.map((b) => `<optgroup label="${esc(b.title)}">${b.units.map((u) => `<option value="${esc(u.unit_id)}"${u.unit_id === selectedUnit ? ' selected' : ''}>${esc(b.title)} · ${esc(u.code)} ${esc(u.title)} (${u.word_count}词)</option>`).join('')}</optgroup>`).join('')
       : `<option value="en_9_u5" selected>九年级全一册 · Unit 5 (12词)</option>`;
 
-    const wordCardsHTML = (unitData.words || []).map((w, idx) => `
+    const wordCardsHTML = (unitData.words || []).map((w) => `
       <div class="vc-lib-card">
         <div class="vc-lib-top">
-          <span class="num muted">#${String(idx + 1).padStart(2, '0')}</span>
           <strong class="vc-lib-word">${esc(w.word)}</strong>
           <span class="vc-ph">${esc(w.phonetic || '')}</span>
           <span class="vc-pos">${esc(w.pos || '')}</span>
@@ -148,38 +147,31 @@ export function createVocabView(app) {
           </ul>
         </div>
       `).join('')
-      : '<div class="vc-empty">单词错题本目前为空。闯关中连续念错两次的单词会自动收录到这里。</div>';
+      : '<div class="vc-empty">还没有错词</div>';
 
     return `
       <div class="vc-wrap">
         <section class="vc-hero">
           <div class="vc-modes" role="radiogroup" aria-label="选择背诵模式">
-            <button type="button" class="vc-mode-card${selectedMode === 'shadow' ? ' active' : ''}" data-vc-mode="shadow">
-              <div class="vcm-head"><span class="vcm-no num">01</span><strong>跟读闯关</strong><span class="vcm-tag">听音跟读</span></div>
-              <p>展示单词、音标与搭配短语，台灯领读后跟读发音。念对自动下一词；念错先报一次错，再错记入错题本。</p>
+            <button type="button" class="vc-mode-card${selectedMode === 'shadow' ? ' active' : ''}" role="radio" aria-checked="${selectedMode === 'shadow'}" data-vc-mode="shadow">
+              <strong>跟读闯关</strong><span class="vcm-demo">glass</span>
             </button>
-            <button type="button" class="vc-mode-card${selectedMode === 'quiz' ? ' active' : ''}" data-vc-mode="quiz">
-              <div class="vcm-head"><span class="vcm-no num">02</span><strong>随机抽背</strong><span class="vcm-tag">看义说词</span></div>
-              <p>随机打乱顺序，只看中文释义和短语挖空提示，开口念出英文。一次错给首字母提示，二次还错亮答案入错题本。</p>
+            <button type="button" class="vc-mode-card${selectedMode === 'quiz' ? ' active' : ''}" role="radio" aria-checked="${selectedMode === 'quiz'}" data-vc-mode="quiz">
+              <strong>随机抽背</strong><span class="vcm-demo">g<i></i><i></i><i></i><i></i></span>
             </button>
           </div>
 
           <div class="vc-launch-bar">
-            <label class="vc-select-wrap">
-              <span>选择词库单元</span>
-              <select id="vcUnitSelect">${unitOptionsHTML}</select>
-            </label>
-            <button type="button" class="vc-start-btn" id="vcBtnStart">开始语音闯关（${selectedMode === 'shadow' ? '跟读' : '随机抽背'}） →</button>
-            <button type="button" class="vc-mk-start-btn" id="vcBtnStartMistakes"${mistakes.length ? '' : ' disabled'}>错题本专项闯关（${mistakes.length}）</button>
+            <select id="vcUnitSelect" class="vc-select" aria-label="选择单元">${unitOptionsHTML}</select>
+            <button type="button" class="vc-start-btn" id="vcBtnStart">开始闯关</button>
+            <button type="button" class="vc-mk-start-btn" id="vcBtnStartMistakes"${mistakes.length ? '' : ' disabled'}>练错词（${mistakes.length}）</button>
           </div>
         </section>
 
         <section class="vc-library">
-          <div class="vc-tabs">
-            <button type="button" class="vc-tab${lobbyTab === 'unit' ? ' active' : ''}" data-vc-tab="unit">当前单元词单（${(unitData.words || []).length} 词）</button>
-            <button type="button" class="vc-tab${lobbyTab === 'mistakes' ? ' active' : ''}" data-vc-tab="mistakes">单词错题本（${mistakes.length} 词）</button>
-            <span class="sp"></span>
-            <span class="muted">全册词库共 ${catalog?.total_words || 608} 词 · 均配高频短语</span>
+          <div class="seg vc-tabs">
+            <button type="button" class="vc-tab${lobbyTab === 'unit' ? ' active' : ''}" data-vc-tab="unit">本单元 ${(unitData.words || []).length}</button>
+            <button type="button" class="vc-tab${lobbyTab === 'mistakes' ? ' active' : ''}" data-vc-tab="mistakes">错词本 ${mistakes.length}</button>
           </div>
           <div class="vc-lib-grid">${lobbyTab === 'unit' ? wordCardsHTML : mistakeCardsHTML}</div>
         </section>
@@ -202,32 +194,32 @@ export function createVocabView(app) {
     const speakingNow = S.voice.speaking;
     const aiTalking = S.voice.playing || S.voice.pendingTTS;
 
-    let micLabel = '点击开启麦克风，开口念单词';
-    if (vmode === 'ptt') micLabel = S.voice.holding ? '正在听，松开判定…' : '按住说话键念出单词';
+    let micLabel = '';
+    if (vmode === 'ptt') micLabel = S.voice.holding ? '正在听，松开判定…' : '';
     else if (speakingNow) micLabel = S.voice.partial ? `正在识别：${S.voice.partial}` : '正在听你念单词…';
-    else if (aiTalking) micLabel = '台灯正在播报，随时可直接开口跟读…';
-    else if (listening) micLabel = '免提收音已开 · 直接念出单词即可自动判定';
+    else if (aiTalking) micLabel = '正在播报，可直接跟读';
+    else if (listening) micLabel = '直接念出单词';
 
     let bannerHTML = '';
     if (v.status === 'correct') {
       bannerHTML = `
         <div class="vc-banner ok">
-          <div class="vcb-txt"><strong>✓ 念对了</strong><span>${esc(v.last_feedback || '')}</span></div>
-          <button type="button" class="mini on" id="vcBtnNext">立即下一词 →</button>
+          <div class="vcb-txt"><strong>念对了</strong><span>${esc(v.last_feedback || '')}</span></div>
+          <button type="button" class="mini on" id="vcBtnNext">下一词</button>
         </div>
       `;
     } else if (v.status === 'retry') {
       bannerHTML = `
         <div class="vc-banner retry">
-          <div class="vcb-txt"><strong>! 再试一次（还剩 1 次机会）</strong><span>${esc(v.last_feedback || '')}</span></div>
+          <div class="vcb-txt"><strong>再试一次</strong><span>${esc(v.last_feedback || '')}</span></div>
           <button type="button" class="mini" id="vcBtnReplay2">再听提示</button>
         </div>
       `;
     } else if (v.status === 'revealed') {
       bannerHTML = `
         <div class="vc-banner bad">
-          <div class="vcb-txt"><strong>✕ 已显示正确答案并记入单词错题本</strong><span>${esc(v.last_feedback || '')}</span></div>
-          <button type="button" class="mini on" id="vcBtnNext">下一词 →</button>
+          <div class="vcb-txt"><strong>已记入错词本</strong><span>${esc(v.last_feedback || '')}</span></div>
+          <button type="button" class="mini on" id="vcBtnNext">下一词</button>
         </div>
       `;
     }
@@ -237,7 +229,7 @@ export function createVocabView(app) {
     return `
       <div class="vc-wrap playing">
         <div class="vc-hud">
-          <button type="button" class="mini" id="vcBtnExit" title="结束本关">← 返回词库</button>
+          <button type="button" class="mini" id="vcBtnExit" title="结束本关">退出</button>
           <div class="vc-prog-wrap">
             <div class="vc-prog-track"><i style="width:${pct}%"></i></div>
             <span class="num vc-prog-num">${idx + 1} / ${total}</span>
@@ -252,7 +244,7 @@ export function createVocabView(app) {
         <div class="vc-card st-${esc(v.status)}">
           <div class="vc-card-meta">
             <span class="vc-badge">${isQuiz ? '随机抽背' : '跟读模式'} · ${esc(v.source_label || '')}</span>
-            <span class="vc-attempt">${v.status === 'retry' ? '第 2 次尝试（再错将记入错题本）' : `第 ${idx + 1} 关`}</span>
+            <span class="vc-attempt">${v.status === 'retry' ? '第 2 次尝试' : `第 ${idx + 1} 关`}</span>
           </div>
 
           <div class="vc-prompt-area">
@@ -263,7 +255,7 @@ export function createVocabView(app) {
                   <strong>${esc(cur.meaning || '')}</strong>
                 </div>
                 ${wordSlotsHTML(cur.word, v.hint_letter)}
-                <button type="button" class="vc-audio-btn" id="vcBtnReplay">🔊 再听一遍中文出题</button>
+                <button type="button" class="vc-audio-btn" id="vcBtnReplay"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M3.5 8v4h2.8l4 3.4V4.6L6.3 8zM13.2 7.4a3.6 3.6 0 0 1 0 5.2M15.4 5.2a6.8 6.8 0 0 1 0 9.6"/></svg>再听一遍</button>
               `
               : `
                 <div class="vc-word-big">${esc(cur.word)}</div>
@@ -272,12 +264,11 @@ export function createVocabView(app) {
                   <span class="vc-pos-lg">${esc(cur.pos || '')}</span>
                   <span class="vc-mean-lg">${esc(cur.meaning || '')}</span>
                 </div>
-                <button type="button" class="vc-audio-btn" id="vcBtnReplay">🔊 听标准读音</button>
+                <button type="button" class="vc-audio-btn" id="vcBtnReplay"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="ln" d="M3.5 8v4h2.8l4 3.4V4.6L6.3 8zM13.2 7.4a3.6 3.6 0 0 1 0 5.2M15.4 5.2a6.8 6.8 0 0 1 0 9.6"/></svg>听读音</button>
               `}
           </div>
 
           <div class="vc-phrases-box">
-            <div class="vc-phrases-h"><span>搭配短语</span><span class="muted">${hiddenWord ? '语境挖空提示' : '点击可听短语读音'}</span></div>
             <div class="vc-phrases-list">
               ${phrases.map((p, i) => `
                 <button type="button" class="vc-phrase-item" data-speak-phrase="${i}">
@@ -293,8 +284,8 @@ export function createVocabView(app) {
           <div class="vc-voice-dock">
             <div class="vc-mic-row">
               <button type="button" class="vc-mic-btn${listening ? ' on' : ''}${speakingNow ? ' speaking' : ''}" id="vcBtnMic">
-                <span class="vc-mic-ico">🎤</span>
-                <span>${vmode === 'ptt' ? (S.voice.holding ? '正在收音…' : '按住开口念') : (listening ? '收音中 · 点击静音' : '点击开启麦克风')}</span>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect class="ln" x="7.5" y="3" width="5" height="9" rx="2.5"/><path class="ln" d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.8V17"/></svg>
+                <span>${vmode === 'ptt' ? (S.voice.holding ? '正在收音…' : '按住开口念') : (listening ? '收音中' : '开启麦克风')}</span>
               </button>
               <div class="vc-mic-meta">
                 <div class="vc-mic-status">${esc(micLabel)}</div>
@@ -307,9 +298,9 @@ export function createVocabView(app) {
             </div>
 
             <form class="vc-fallback-row" id="vcTextForm">
-              <input type="text" id="vcTextInput" placeholder="无麦克风时也可直接输入英文单词回车判定…" autocomplete="off" spellcheck="false">
-              <button type="submit" class="mini">提交判定</button>
-              <button type="button" class="mini" id="vcBtnSkip">${v.status === 'correct' || v.status === 'revealed' ? '下一词 →' : '不会 / 看答案'}</button>
+              <input type="text" id="vcTextInput" data-word="${idx}" aria-label="输入英文单词" placeholder="输入英文单词" autocomplete="off" spellcheck="false">
+              <button type="submit" class="mini">提交</button>
+              <button type="button" class="mini" id="vcBtnSkip">${v.status === 'correct' || v.status === 'revealed' ? '下一词' : '看答案'}</button>
             </form>
           </div>
         </div>
@@ -325,7 +316,6 @@ export function createVocabView(app) {
     return `
       <div class="vc-wrap completed">
         <div class="vc-result-card">
-          <span class="nsc-eyebrow">${esc(v.source_label || '')} · ${v.mode === 'quiz' ? '随机抽背' : '跟读闯关'}</span>
           <h2>本关完成</h2>
           <div class="vc-result-kpis">
             <div><strong class="num">${v.correct_count || 0} / ${total}</strong><span>答对单词（${acc}%）</span></div>
@@ -336,7 +326,7 @@ export function createVocabView(app) {
 
           ${roundMistakes.length ? `
             <div class="vc-result-mistakes">
-              <h3>本关记入单词错题本（${roundMistakes.length} 词）</h3>
+              <h3>新增错词 ${roundMistakes.length}</h3>
               <div class="vc-lib-grid">
                 ${roundMistakes.map((m) => `
                   <div class="vc-lib-card mistake">
@@ -352,10 +342,10 @@ export function createVocabView(app) {
                 `).join('')}
               </div>
             </div>
-          ` : '<p class="muted">本关全对通关，没有新增错词。</p>'}
+          ` : '<p class="muted">全部答对</p>'}
 
           <div class="vc-result-actions">
-            ${roundMistakes.length ? `<button type="button" class="vc-start-btn" id="vcBtnRetryMistakes">立刻专项重练错题本（${v.mistakes_count || roundMistakes.length} 词）</button>` : ''}
+            ${roundMistakes.length ? `<button type="button" class="vc-start-btn" id="vcBtnRetryMistakes">重练错词（${v.mistakes_count || roundMistakes.length}）</button>` : ''}
             <button type="button" class="vc-start-btn${roundMistakes.length ? ' secondary' : ''}" id="vcBtnPlayAgain">再来一关</button>
             <button type="button" class="mini" id="vcBtnBackLobby">返回词库</button>
           </div>
@@ -369,10 +359,17 @@ export function createVocabView(app) {
     const body = $('#vfBody');
     if (!body) return;
     const v = vstate();
+    // 语音状态每次变化都会整块重绘，保留正在输入的内容与焦点
+    const typed = body.querySelector('#vcTextInput');
+    const keep = typed && typed.value ? { text: typed.value, word: typed.dataset.word } : null;
+    const hadFocus = Boolean(typed) && document.activeElement === typed;
     if (v.status === 'completed') body.innerHTML = renderCompleted(v);
     else if (v.active && v.current) body.innerHTML = renderStage(v);
     else body.innerHTML = renderLobby(v);
     bindEvents(body, v);
+    const input = body.querySelector('#vcTextInput');
+    if (input && keep && keep.word === input.dataset.word) input.value = keep.text;
+    if (input && hadFocus) input.focus?.();
   }
 
   function bindEvents(root, v) {

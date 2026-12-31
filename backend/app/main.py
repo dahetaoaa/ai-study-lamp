@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 import cv2
@@ -34,13 +35,14 @@ from app.grading.variant import (
     check_variant_answer,
     generate_verified_variant,
 )
-from app.knowledge.service import get_overview_payload, get_subject_graph
+from app.knowledge.service import get_overview_payload, get_subject_graph, normalize_term
 from app.mistakes import HomeworkMistakeStore
 from app.mistakes.store import normalize_subject
 from app.notes import NOTE_TEMPLATE
 from app.state import Session
 from app.vision.camera import Camera
 from app.vision.matcher import TemplateLibrary
+from app.vision.posture import ISSUE_META, PostureSession, PostureThresholds, create_posture_engine
 from app.vision.recorder import Recorder, RecordingError
 from app.vocab import VocabController
 from app.voice.controller import VoiceController
@@ -124,11 +126,13 @@ def create_app(settings=None):
         app.state.engine.recorder = app.state.recorder
         app.state.voice = VoiceController(settings, app.state.session, app.state.clients)
         app.state.engine.set_voice(app.state.voice)
+        app.state.voice.companion_state_provider = app.state.engine.companion.state_payload
         app.state.vocab = VocabController(app.state.session, app.state.voice)
         app.state.voice.vocab_handler = app.state.vocab.submit_answer
         app.state.voice.vocab_context_provider = app.state.vocab.current_asr_context
         app.state.stream_count = 0
         app.state.resized_cache = {}
+        app.state.posture_engine = create_posture_engine(settings)
         app.state.camera.start()
         await asyncio.gather(app.state.clients.warmup(), app.state.voice.stt.warmup())
         if settings.tts_warmup:
@@ -145,6 +149,7 @@ def create_app(settings=None):
             except RecordingError:
                 logging.getLogger(__name__).exception("录制退出未完成")
             await app.state.voice.close()
+            await asyncio.to_thread(app.state.posture_engine.close)
             await asyncio.to_thread(app.state.camera.stop)
             await app.state.clients.http.aclose()
 
@@ -197,6 +202,10 @@ def create_app(settings=None):
                 "voice_loaded": {
                     "stt": state.voice.stt.model is not None,
                     "tts": state.voice.tts.model is not None,
+                },
+                "posture": {
+                    "available": state.posture_engine.available,
+                    **state.posture_engine.model_info,
                 },
             },
         }
@@ -256,7 +265,9 @@ def create_app(settings=None):
         return await app.state.engine.clear_recognized_questions()
 
     @app.get("/api/knowledge/overview")
-    async def knowledge_overview():
+    async def knowledge_overview(term: str | None = Query(None)):
+        if term is not None:
+            app.state.session.data["learning_term"] = normalize_term(term)
         app.state.session.data["companion"] = app.state.engine.companion.state_payload()
         mr_stats = await asyncio.to_thread(app.state.mistakes.stats)
         cur_mr = app.state.session.data.get("mistakes_review")
@@ -264,13 +275,15 @@ def create_app(settings=None):
             cur_mr.update(mr_stats)
         else:
             app.state.session.data["mistakes_review"] = {"items": [], **mr_stats}
-        return get_overview_payload(app.state.session.data)
+        return get_overview_payload(app.state.session.data, term=term)
 
     @app.get("/api/knowledge/graph/{subject}")
-    async def knowledge_graph(subject: str):
+    async def knowledge_graph(subject: str, term: str | None = Query(None)):
         if subject not in ("math", "en"):
             raise HTTPException(404, "不支持的学科图谱")
-        return get_subject_graph(subject, app.state.session.data)
+        if term is not None:
+            app.state.session.data["learning_term"] = normalize_term(term)
+        return get_subject_graph(subject, app.state.session.data, term=term)
 
     @app.get("/api/vocab/catalog")
     async def vocab_catalog():
@@ -595,6 +608,24 @@ def create_app(settings=None):
     async def snapshot(body: SnapshotRequest):
         return await app.state.engine.capture(grade=body.grade)
 
+    @app.post("/api/camera/capture")
+    async def capture_browser_frame(
+        file: UploadFile = File(...),
+        grade: bool = Form(True),
+        target: Literal["homework", "notes"] = Form("homework"),
+    ):
+        data = await file.read(settings.max_upload_bytes + 1)
+        await file.close()
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(413, "图片不能超过20MB")
+        try:
+            image = await asyncio.to_thread(decode_image, data)
+        except (ValueError, cv2.error):
+            raise HTTPException(400, "请上传有效的JPG或PNG图片")
+        if target == "notes":
+            return await app.state.engine.capture_note(image, source="manual")
+        return await app.state.engine.capture(image, grade, source="manual")
+
     @app.post("/api/debug/inject-image")
     async def inject(file: UploadFile = File(...), grade: bool = Form(True)):
         data = await file.read(settings.max_upload_bytes + 1)
@@ -715,8 +746,10 @@ def create_app(settings=None):
                     mode[key] = data[key]
             if data.get("capture_target") in ("homework", "notes"):
                 mode["capture_target"] = data["capture_target"]
-            if data.get("voice_target") in ("chat", "vocab"):
-                mode["voice_target"] = data["voice_target"]
+            if data.get("voice_target") in ("chat", "vocab", "assistant"):
+                mode["voice_target"] = voice_input.page_target = data["voice_target"]
+            if isinstance(data.get("assistant_enabled"), bool):
+                voice_input.assistant_enabled = data["assistant_enabled"]
             if mode["auto_capture"] != was_auto or mode.get("capture_target") != was_target:
                 await engine.reset_detector()
             if data.get("voice_mode") in ("vad", "ptt", "off"):
@@ -729,7 +762,7 @@ def create_app(settings=None):
                 )
             await session.emit(session.snapshot())
         elif typ == "vocab.start":
-            session.data["mode"]["voice_target"] = "vocab"
+            session.data["mode"]["voice_target"] = voice_input.page_target = "vocab"
             await app.state.vocab.start(
                 mode=str(data.get("mode") or "shadow"),
                 source=str(data.get("source") or "en_9_u5"),
@@ -811,6 +844,9 @@ def create_app(settings=None):
         elif typ == "chat.stop":
             if data.get("turn_seq") == session.data["turn_seq"]:
                 await voice.interrupt("stop")
+        elif typ == "voice.mic":
+            if data.get("active") is False:
+                await voice_input.submit(None)
         elif typ == "voice.ptt":
             if isinstance(data.get("active"), bool):
                 # 打断在接收协程立即执行，不排在音频推理之后。
@@ -868,6 +904,193 @@ def create_app(settings=None):
                 await asyncio.gather(sender, receiver, return_exceptions=True)
                 app.state.session.peers.discard(peer)
                 await voice_input.close()
+
+    @app.websocket("/ws/camera")
+    async def camera_ingest_websocket(ws: WebSocket):
+        await ws.accept()
+        stream_id = app.state.camera.begin_browser_stream()
+        await app.state.engine.reset_detector()
+        await ws.send_json({"type": "camera.ready", "stream_id": stream_id, "backend": "browser"})
+        try:
+            while True:
+                packet = await ws.receive()
+                if packet["type"] == "websocket.disconnect":
+                    break
+                if packet.get("bytes") is not None:
+                    data = packet["bytes"]
+                    if not data or len(data) > 8 * 1024 * 1024:
+                        await ws.send_json({"type": "camera.error", "message": "图像帧无效或超过 8MB"})
+                        continue
+                    try:
+                        image = await asyncio.to_thread(decode_image, data)
+                    except (ValueError, cv2.error):
+                        await ws.send_json({"type": "camera.error", "message": "图像解码失败"})
+                        continue
+                    seq = app.state.camera.push_browser_frame(stream_id, image)
+                    if seq is None:
+                        await ws.send_json({"type": "camera.superseded", "message": "已有新的摄像头连接接管"})
+                        break
+                    await ws.send_json(
+                        {
+                            "type": "camera.ack",
+                            "seq": seq,
+                            "width": int(image.shape[1]),
+                            "height": int(image.shape[0]),
+                            "state": dict(app.state.engine.detection_state),
+                        }
+                    )
+                elif packet.get("text") is not None:
+                    try:
+                        msg = json.loads(packet["text"])
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict) and msg.get("type") == "ping":
+                        await ws.send_json({"type": "pong"})
+        except (WebSocketDisconnect, RuntimeError, TimeoutError, asyncio.CancelledError):
+            pass
+        finally:
+            import anyio
+
+            with anyio.CancelScope(shield=True):
+                if app.state.camera.end_browser_stream(stream_id):
+                    await app.state.engine.reset_detector()
+
+    @app.get("/posture")
+    async def posture_page():
+        page = ROOT / "frontend/posture.html"
+        if not page.is_file():
+            raise HTTPException(404, "坐姿检测页面不存在")
+        return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/posture/info")
+    async def posture_info():
+        engine = app.state.posture_engine
+        return {
+            "available": engine.available,
+            "engine": engine.model_info,
+            "thresholds": asdict(PostureThresholds()),
+            "issues": ISSUE_META,
+        }
+
+    @app.post("/api/posture/analyze")
+    async def posture_analyze(file: Annotated[UploadFile, File(...)]):
+        raw = await file.read(settings.max_upload_bytes + 1)
+        await file.close()
+        if len(raw) > settings.max_upload_bytes:
+            raise HTTPException(413, "上传图像过大")
+        try:
+            image = decode_image(raw)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        engine = app.state.posture_engine
+        if not engine.available:
+            raise HTTPException(503, "坐姿检测模型尚未就绪")
+        det = await asyncio.to_thread(engine.analyze_frame, image)
+        session = PostureSession(PostureThresholds(hold_seconds=0.0))
+        payload = session.update(det)
+        return {"ok": True, "engine": engine.model_info, **payload}
+
+    @app.websocket("/ws/posture")
+    async def posture_websocket(
+        ws: WebSocket,
+        sync: bool = Query(False),
+        hold: float | None = Query(None),
+    ):
+        await ws.accept()
+        engine = app.state.posture_engine
+        video_stream = engine.open_video_stream()
+        thresholds = PostureThresholds()
+        if hold is not None:
+            thresholds.update({"hold_seconds": hold})
+        elif sync:
+            thresholds.update({"hold_seconds": settings.companion_posture_hold_seconds})
+        posture_session = PostureSession(thresholds)
+        companion = app.state.engine.companion
+
+        async def release_posture():
+            if sync and companion.release_posture_source(posture_session):
+                await companion.set_posture_inactive()
+
+        await ws.send_json(
+            {
+                "type": "posture.ready",
+                "available": engine.available,
+                "engine": engine.model_info,
+                "thresholds": asdict(posture_session.thresholds),
+                "issues": ISSUE_META,
+            }
+        )
+        try:
+            while True:
+                packet = await ws.receive()
+                if packet["type"] == "websocket.disconnect":
+                    break
+                if packet.get("bytes") is not None:
+                    data = packet["bytes"]
+                    if not data or len(data) > 4 * 1024 * 1024:
+                        continue
+                    try:
+                        image = decode_image(data)
+                    except ValueError:
+                        await ws.send_json({"type": "posture.error", "message": "图像解码失败"})
+                        continue
+                    try:
+                        det = await asyncio.to_thread(video_stream.analyze_frame, image)
+                    except RuntimeError as exc:
+                        await ws.send_json({"type": "posture.error", "message": str(exc)})
+                        continue
+                    payload = posture_session.update(det)
+                    if sync and companion.claim_posture_source(posture_session, payload["person_present"]):
+                        await companion.record_posture_observation(payload)
+                    await ws.send_json(payload)
+                elif packet.get("text") is not None:
+                    try:
+                        msg = json.loads(packet["text"])
+                    except ValueError:
+                        continue
+                    if not isinstance(msg, dict):
+                        continue
+                    mtype = msg.get("type")
+                    if mtype == "calibrate":
+                        posture_session.start_calibration(float(msg.get("duration_s", 1.5)))
+                        await ws.send_json(
+                            {
+                                "type": "posture.ack",
+                                "action": "calibrate",
+                                "baseline": posture_session.baseline.to_dict(),
+                            }
+                        )
+                    elif mtype == "idle":
+                        posture_session.pause()
+                        await release_posture()
+                    elif mtype == "clear_baseline":
+                        posture_session.clear_baseline()
+                        await ws.send_json(
+                            {
+                                "type": "posture.ack",
+                                "action": "clear_baseline",
+                                "baseline": posture_session.baseline.to_dict(),
+                            }
+                        )
+                    elif mtype == "reset_stats":
+                        posture_session.reset_stats()
+                        await ws.send_json({"type": "posture.ack", "action": "reset_stats"})
+                    elif mtype == "set_thresholds":
+                        patch = msg.get("thresholds")
+                        if isinstance(patch, dict):
+                            posture_session.thresholds.update(patch)
+                        await ws.send_json(
+                            {
+                                "type": "posture.ack",
+                                "action": "set_thresholds",
+                                "thresholds": asdict(posture_session.thresholds),
+                            }
+                        )
+        except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
+            pass
+        finally:
+            await release_posture()
+            await asyncio.to_thread(video_stream.close)
 
     # /api与/ws必须先注册，最后挂载静态根目录；无frontend也能独立启动。
     template_assets = ROOT / "data/templates"

@@ -120,7 +120,7 @@ export function createSidebar(app) {
   function rowHTML(q) {
     const v = viewStatus(q);
     const fresh = S.ui.fresh.has(q.question_uid);
-    const text = v === 'listen' ? '听力（不批改）' : plain(q.short_stem || q.stem || '');
+    const text = v === 'listen' ? '听力（不批改）' : plain(q.short_stem || q.stem || '').replace(/([（(])\s*([)）])/g, '$1\u00a0$2');
     const cap = capOf(q.question_uid);
     const tip = cap?.page_no ? `第${cap.page_no}页 · ${text}` : text;
     const sel = S.d.selected_question_uid === q.question_uid;
@@ -144,10 +144,10 @@ export function createSidebar(app) {
   }
 
   function groupToolbarHTML(label, groups) {
-    if (!groups.length) return '';
+    if (!groups.length || (!label && groups.length < 2)) return '';
     const allCollapsed = groups.every((g) => S.ui.collapsed.has(g.key));
     const mode = allCollapsed ? 'expand' : 'collapse';
-    return `<div class="side-bar"><span class="side-bar-lbl">${esc(label)} · <b class="num">${groups.length}</b></span>` +
+    return `<div class="side-bar"><span>${esc(label)}</span>` +
       `<button class="side-all" type="button" data-toggle-all="${mode}" title="${allCollapsed ? '展开所有分组' : '收起所有分组'}">${allCollapsed ? '全部展开' : '全部收起'}</button></div>`;
   }
 
@@ -182,11 +182,21 @@ export function createSidebar(app) {
 
   function hwHTML() {
     const { caps, pendingCaps, groups } = hwCategoryGroups();
-    if (!caps.length) return '<p class="empty">还没有作业。把作业纸平放到台灯下、保持静止，台灯会自动抓拍并逐题识别。</p>';
+    if (!caps.length) return '<p class="empty">把作业平放到台灯下，放稳后自动抓拍批改</p>';
     const parts = [];
     if (pendingCaps.length) parts.push(`<div class="cap-pending-list">${pendingCaps.map(pendingCaptureHTML).join('')}</div>`);
     if (groups.length) {
-      parts.push(groupToolbarHTML('题大类', groups));
+      const allQs = groups.flatMap((g) => g.qs).filter((q) => q.qtype !== 'listening');
+      if (allQs.length) {
+        const rightCnt = allQs.filter((q) => viewStatus(q) === 'right').length;
+        const pips = allQs.map((q) => {
+          const v = viewStatus(q);
+          const sel = S.d.selected_question_uid === q.question_uid;
+          return `<button type="button" class="side-pip st-${esc(v)}${sel ? ' sel' : ''}" data-uid="${esc(q.question_uid)}" title="第${esc(q.no)}题">${esc(q.no)}</button>`;
+        }).join('');
+        parts.push(`<div class="side-pips"><div class="sp-dots">${pips}</div><span class="sp-ratio num">${rightCnt}/${allQs.length}</span></div>`);
+      }
+      parts.push(groupToolbarHTML('', groups));
       parts.push(groups.map((g) => groupHTML(g, scoreHTML(g.stats))).join(''));
     }
     return parts.join('');
@@ -194,7 +204,7 @@ export function createSidebar(app) {
 
   function mistakesHTML() {
     const wrong = Object.values(S.d.questions).filter((q) => viewStatus(q) === 'wrong');
-    if (!wrong.length) return '<p class="empty">还没有错题。批改完成后，做错的题会按知识点收进这里。</p>';
+    if (!wrong.length) return '<p class="empty">还没有错题</p>';
     const map = new Map();
     for (const q of wrong) {
       const k = q.tag || questionCategory(q, capOf(q.question_uid)) || '其他';
@@ -212,9 +222,9 @@ export function createSidebar(app) {
     const answered = done.filter((q) => q.status !== 'blank').length;
     const mins = Math.max(0, Math.floor((Date.now() / 1000 - (S.d.study_started_at || Date.now() / 1000)) / 60));
     const card = (v, u, l) => `<div class="card"><div class="v">${v}<small>${u}</small></div><div class="l">${l}</div></div>`;
-    let h = '<div class="rep"><div class="rep-h"><span>今晚</span><span>实时统计</span></div><div class="cards">' +
+    let h = '<div class="rep"><div class="cards">' +
       card(mins, '分钟', '学习时长') + card(capturesInOrder().length, '页', '抓拍页数') +
-      card(done.length, '题', '已批改') + card(answered ? Math.round((right / answered) * 100) : '—', answered ? '%' : '', '正确率（不含未作答）') + '</div>';
+      card(done.length, '题', '已批改') + card(answered ? Math.round((right / answered) * 100) : '—', answered ? '%' : '', '正确率') + '</div>';
     const tags = new Map();
     for (const q of done) {
       if (q.status === 'blank') continue;
@@ -225,7 +235,7 @@ export function createSidebar(app) {
       tags.set(k, t);
     }
     if (tags.size) {
-      h += '<div class="rep-h"><span>知识点正确率</span><span>按今晚作答</span></div><div class="bars">' +
+      h += '<div class="bars">' +
         [...tags].sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n).map(([k, t]) => {
           const v = Math.round((t.ok / t.n) * 100);
           return `<div class="bar-r${v < 60 ? ' weak' : ''}"><span class="nm">${esc(k)}</span><span class="pc">${t.ok}/${t.n}</span><span class="track"><i style="width:${v}%"></i></span></div>`;
@@ -320,6 +330,11 @@ export function createSidebar(app) {
       }
       return;
     }
+    const pip = e.target?.closest?.('.side-pip');
+    if (pip) {
+      app.select(pip.dataset.uid, { fromList: true });
+      return;
+    }
     const row = e.target?.closest?.('.row');
     if (row) {
       const uid = row.dataset.uid;
@@ -332,8 +347,6 @@ export function createSidebar(app) {
   });
   $$('.nav button').forEach((b) => b.addEventListener('click', () => {
     S.ui.nav = b.dataset.view;
-    const m = $('#sideViewMenu');
-    if (m) m.open = false;
     render();
   }));
 

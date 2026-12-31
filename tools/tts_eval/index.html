@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>本地 TTS 模型听感对比与选型台（RTX 4090D）</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1a1f29;
+    --muted: #5c6678;
+    --border: #e2e6ee;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --ok: #15803d;
+    --ok-soft: #dcfce7;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --bad: #b91c1c;
+    --bad-soft: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 20px 64px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 12px; margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .resource-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px; margin-bottom: 10px;
+  }
+  .metric-box {
+    background: #f9fafb; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .metric-label { font-size: 12px; color: var(--muted); }
+  .metric-val { font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .vram-bar {
+    height: 14px; border-radius: 7px; overflow: hidden; display: flex;
+    background: #e5e7eb; margin: 8px 0 6px;
+  }
+  .vram-seg { height: 100%; }
+  .vram-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+
+  .toolbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(246, 247, 249, 0.94); backdrop-filter: blur(8px);
+    padding: 10px 0; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tab-btn, .ctrl-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 7px 13px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 500;
+    transition: all 0.12s;
+  }
+  .tab-btn:hover, .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ctrl-btn.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  select {
+    border: 1px solid var(--border); background: var(--card); border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; color: var(--text);
+  }
+
+  .sample-banner {
+    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 12px 16px; margin-bottom: 16px;
+  }
+  .sample-banner .title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .sample-banner .desc { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .sample-banner .quote {
+    font-size: 15px; background: #f8fafc; padding: 10px 12px; border-radius: 6px;
+    border: 1px solid #edf0f5; color: #0f172a;
+  }
+  .ref-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted);
+  }
+  .ref-row audio { height: 28px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 14px; }
+  @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .card.playing { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14); }
+  .card.picked { border-color: var(--ok); box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.18); }
+
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .model-name { font-size: 16px; font-weight: 700; }
+  .model-org { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 500;
+    background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0;
+  }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); border-color: #bbf7d0; }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); border-color: #fde68a; }
+  .badge.blue { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    background: #f8fafc; border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  }
+  .stat-k { color: var(--muted); font-size: 11px; }
+  .stat-v { font-weight: 600; margin-top: 1px; }
+
+  .audio-wrap { display: flex; align-items: center; gap: 10px; }
+  .audio-wrap audio { width: 100%; height: 38px; }
+
+  .meta-line { font-size: 12px; color: var(--muted); }
+  .meta-line strong { color: var(--text); font-weight: 600; }
+
+  details { font-size: 12px; color: var(--muted); }
+  details summary { cursor: pointer; user-select: none; }
+  .asr-box {
+    margin-top: 6px; padding: 8px 10px; background: #f8fafc;
+    border-radius: 6px; border: 1px solid var(--border); color: #334155;
+  }
+
+  .card-foot {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 8px; padding-top: 8px; border-top: 1px solid #f1f5f9;
+  }
+  .stars { display: inline-flex; gap: 2px; }
+  .star {
+    cursor: pointer; font-size: 18px; color: #cbd5e1; border: none; background: none; padding: 0 2px;
+  }
+  .star.on { color: #f59e0b; }
+  .note-input {
+    flex: 1; min-width: 140px; border: 1px solid var(--border); border-radius: 6px;
+    padding: 5px 8px; font-size: 12px;
+  }
+  .pick-btn {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 500;
+  }
+  .pick-btn.picked { background: var(--ok); color: #fff; border-color: var(--ok); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px; }
+  tr:hover td { background: #fafbfd; }
+  .summary-actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .toast { font-size: 12px; color: var(--ok); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>本地 TTS 模型听感对比与选型台</h1>
+      <div class="subtitle">基于 RTX 4090D (24GB) 线上三路 vLLM 共存实测 · 7 个主流模型 · 9 组方案 · 27 条音频</div>
+    </div>
+    <div id="statusBadge" class="badge blue">数据加载中...</div>
+  </header>
+
+  <section class="panel">
+    <div class="resource-grid">
+      <div class="metric-box">
+        <div class="metric-label">部署 GPU / CPU / 内存</div>
+        <div class="metric-val">RTX 4090D 24GB · i7-14700F · 44GB 可用</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">非 TTS 常驻显存（三路 vLLM + 桌面）</div>
+        <div class="metric-val">~15.2 GB（5.5 + 3.1 + 6.1 + 0.5）</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">TTS 可用显存空间（替换现有 4.85GB 后）</div>
+        <div class="metric-val">总余量 9.3 GB · 稳妥预算 ≤ 6.5 GB</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">当前线上痛点排查发现</div>
+        <div class="metric-val" style="font-size:13px;font-weight:500;">除模型外，线上按逗号 6~15 字切句 + 1.2x libsonic 变速显著加重断气感</div>
+      </div>
+    </div>
+    <div class="vram-bar" title="24564 MiB 显存分布">
+      <div class="vram-seg" style="width:22.4%;background:#3b82f6" title="Qwen3.5-2B HWR: 5.5GB"></div>
+      <div class="vram-seg" style="width:12.6%;background:#6366f1" title="PaddleOCR-VL-1.6: 3.1GB"></div>
+      <div class="vram-seg" style="width:24.8%;background:#8b5cf6" title="Qwen3-ASR-1.7B: 6.1GB"></div>
+      <div class="vram-seg" style="width:2.3%;background:#94a3b8" title="桌面进程: 0.56GB"></div>
+      <div class="vram-seg" style="width:26.5%;background:#22c55e" title="TTS 稳妥替换预算: ≤6.5GB"></div>
+      <div class="vram-seg" style="width:11.4%;background:#e5e7eb" title="系统安全冗余: ~2.8GB"></div>
+    </div>
+    <div class="vram-legend">
+      <span><i class="dot" style="background:#3b82f6"></i>Qwen3.5-2B (5.5G)</span>
+      <span><i class="dot" style="background:#6366f1"></i>PaddleOCR-VL-1.6 (3.1G)</span>
+      <span><i class="dot" style="background:#8b5cf6"></i>Qwen3-ASR-1.7B (6.1G)</span>
+      <span><i class="dot" style="background:#94a3b8"></i>桌面 (0.56G)</span>
+      <span><i class="dot" style="background:#22c55e"></i>TTS 推荐预算 (≤6.5G)</span>
+      <span><i class="dot" style="background:#e5e7eb;border:1px solid #cbd5e1"></i>冗余余量 (~2.8G)</span>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <div class="tabs" id="sampleTabs"></div>
+    <div class="controls">
+      <label style="font-size:12px;color:var(--muted);">播放倍速
+        <select id="speedSelect">
+          <option value="0.9">0.9x</option>
+          <option value="1.0" selected>1.0x 原速</option>
+          <option value="1.1">1.1x</option>
+          <option value="1.2">1.2x</option>
+        </select>
+      </label>
+      <button id="blindBtn" class="ctrl-btn">开启盲听模式</button>
+      <button id="stopBtn" class="ctrl-btn">全部暂停</button>
+    </div>
+  </div>
+
+  <section class="sample-banner" id="sampleBanner"></section>
+
+  <section class="cards" id="cardsContainer"></section>
+
+  <section class="panel" style="margin-top:24px;">
+    <h2 style="margin:0 0 10px;font-size:16px;">综合参数与我的评分总览</h2>
+    <div style="overflow-x:auto;">
+      <table id="summaryTable">
+        <thead>
+          <tr>
+            <th>模型方案</th>
+            <th>参数</th>
+            <th>峰值显存</th>
+            <th>平均 RTF</th>
+            <th>采样率</th>
+            <th>ASR 准确度</th>
+            <th>流式能力</th>
+            <th>开源协议</th>
+            <th>我的评分 / 备注</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="summary-actions">
+      <button id="copyBtn" class="tab-btn active">复制我的选型结果</button>
+      <button id="resetBtn" class="ctrl-btn">清空评分记录</button>
+      <span id="copyToast" class="toast"></span>
+    </div>
+  </section>
+</div>
+
+<script>
+const STORAGE_KEY = "dahetao_tts_eval_v1";
+let DATA = null;
+let currentSampleId = "s1_math";
+let blindMode = false;
+let blindOrder = [];
+let userState = loadState();
+let activeAudio = null;
+
+function loadState() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"ratings":{},"notes":{},"picked":null}'); }
+  catch { return { ratings: {}, notes: {}, picked: null }; }
+}
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(userState));
+}
+
+function stopAllAudio(except = null) {
+  document.querySelectorAll("audio").forEach(a => {
+    if (a !== except && !a.paused) { a.pause(); }
+  });
+  document.querySelectorAll(".card.playing").forEach(c => c.classList.remove("playing"));
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function vramBadge(mb) {
+  const gb = (mb / 1024).toFixed(2) + " GB";
+  if (mb <= 3600) return `<span class="badge ok">显存 ${gb} · 充裕</span>`;
+  if (mb <= 6500) return `<span class="badge blue">显存 ${gb} · 预算内</span>`;
+  return `<span class="badge warn">显存 ${gb} · 偏紧</span>`;
+}
+
+function renderTabs() {
+  const box = document.getElementById("sampleTabs");
+  box.innerHTML = DATA.samples.map(s =>
+    `<button class="tab-btn ${s.id === currentSampleId ? "active" : ""}" data-id="${s.id}">${s.title}</button>`
+  ).join("");
+  box.querySelectorAll("button").forEach(btn => {
+    btn.onclick = () => {
+      stopAllAudio();
+      currentSampleId = btn.dataset.id;
+      renderTabs();
+      renderBanner();
+      renderCards();
+    };
+  });
+}
+
+function renderBanner() {
+  const s = DATA.samples.find(x => x.id === currentSampleId);
+  document.getElementById("sampleBanner").innerHTML = `
+    <div class="title">${s.title}</div>
+    <div class="desc">${s.desc}</div>
+    <div class="quote">${s.text}</div>
+    <div class="ref-row">
+      <span><strong>统一参考女声</strong>（供零样本克隆模型使用，原句：“${DATA.ref_text}”）：</span>
+      <audio controls preload="none" src="${DATA.ref_audio}"></audio>
+    </div>
+  `;
+  const refAudio = document.querySelector("#sampleBanner audio");
+  if (refAudio) {
+    refAudio.addEventListener("play", () => stopAllAudio(refAudio));
+  }
+}
+
+function renderCards() {
+  const container = document.getElementById("cardsContainer");
+  const speed = parseFloat(document.getElementById("speedSelect").value);
+  const models = blindMode
+    ? blindOrder.map(k => DATA.models.find(m => m.key === k)).filter(Boolean)
+    : DATA.models;
+
+  container.innerHTML = models.map((m, idx) => {
+    const sample = m.samples.find(x => x.id === currentSampleId);
+    const label = blindMode ? `盲听候选 ${String.fromCharCode(65 + idx)}` : m.name;
+    const rating = userState.ratings[m.key] || 0;
+    const note = userState.notes[m.key] || "";
+    const isPicked = userState.picked === m.key;
+    const stars = [1, 2, 3, 4, 5].map(n =>
+      `<button class="star ${n <= rating ? "on" : ""}" data-key="${m.key}" data-val="${n}" title="${n}星">★</button>`
+    ).join("");
+
+    return `
+      <article class="card ${isPicked ? "picked" : ""}" data-key="${m.key}">
+        <div class="card-head">
+          <div>
+            <div class="model-name">${label}</div>
+            <div class="model-org">${blindMode ? "（盲听模式已隐藏厂商与参数，请纯按听感打分）" : `${m.org} · ${m.params}`}</div>
+          </div>
+          <div class="badges">
+            ${blindMode ? `<span class="badge">${sample.duration_s}s</span>` : `
+              ${vramBadge(m.vram_peak_mb)}
+              <span class="badge">${(m.sample_rate / 1000).toFixed(1).replace(".0","")}kHz</span>
+              <span class="badge ${m.license.includes("Apache") ? "ok" : "warn"}">${m.license.split("（")[0]}</span>
+            `}
+          </div>
+        </div>
+
+        <div class="audio-wrap">
+          <audio controls preload="metadata" src="${sample.file}" data-key="${m.key}"></audio>
+        </div>
+
+        ${blindMode ? "" : `
+          <div class="stats-row">
+            <div><div class="stat-k">音频时长</div><div class="stat-v">${sample.duration_s}s</div></div>
+            <div><div class="stat-k">本句生成耗时</div><div class="stat-v">${sample.gen_time_s}s</div></div>
+            <div><div class="stat-k">RTF（越小越快）</div><div class="stat-v">${sample.rtf}</div></div>
+            <div><div class="stat-k">ASR 还原度</div><div class="stat-v">${sample.asr_match_pct}%</div></div>
+          </div>
+          <div class="meta-line"><strong>流式：</strong>${m.streaming} ｜ <strong>音色：</strong>${m.voice_info}</div>
+          <div class="meta-line">${m.notes}</div>
+          <details>
+            <summary>查看本条音频 Qwen3-ASR 实测转写文本（还原度 ${sample.asr_match_pct}%）</summary>
+            <div class="asr-box">${sample.asr_text}</div>
+          </details>
+        `}
+
+        <div class="card-foot">
+          <div class="stars">${stars}</div>
+          <input class="note-input" type="text" placeholder="记录听感（断句、气息、语气…）" value="${note.replace(/"/g, "&quot;")}" data-key="${m.key}" />
+          <button class="pick-btn ${isPicked ? "picked" : ""}" data-key="${m.key}">${isPicked ? "✓ 已选首选" : "选为首选"}</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  container.querySelectorAll("audio").forEach(a => {
+    a.playbackRate = speed;
+    a.addEventListener("play", () => {
+      stopAllAudio(a);
+      activeAudio = a;
+      a.playbackRate = parseFloat(document.getElementById("speedSelect").value);
+      a.closest(".card")?.classList.add("playing");
+    });
+    a.addEventListener("pause", () => a.closest(".card")?.classList.remove("playing"));
+    a.addEventListener("ended", () => a.closest(".card")?.classList.remove("playing"));
+  });
+
+  container.querySelectorAll(".star").forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.dataset.key, v = parseInt(btn.dataset.val, 10);
+      userState.ratings[k] = userState.ratings[k] === v ? 0 : v;
+      saveState();
+      renderCards();
+      renderSummary();
+    };
+  });
+
+  container.querySelectorAll(".note-input").forEach(inp => {
+    inp.oninput = () => {
+      userState.notes[inp.dataset.key] = inp.value;
+      saveState();
+      renderSummary();
+    };
+  });
+
+  container.querySelectorAll(".pick-btn").forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.dataset.key;
+      userState.picked = userState.picked === k ? null : k;
+      saveState();
+      renderCards();
+      renderSummary();
+    };
+  });
+}
+
+function renderSummary() {
+  const tbody = document.querySelector("#summaryTable tbody");
+  tbody.innerHTML = DATA.models.map(m => {
+    const r = userState.ratings[m.key] || 0;
+    const n = userState.notes[m.key] || "";
+    const picked = userState.picked === m.key;
+    return `
+      <tr style="${picked ? "background:#f0fdf4;font-weight:600;" : ""}">
+        <td>${picked ? "★ " : ""}${m.name}</td>
+        <td>${m.params}</td>
+        <td>${(m.vram_peak_mb / 1024).toFixed(2)} GB</td>
+        <td>${m.avg_rtf}</td>
+        <td>${(m.sample_rate / 1000).toFixed(1).replace(".0","")} kHz</td>
+        <td>${m.avg_asr_match_pct}%</td>
+        <td>${m.streaming}</td>
+        <td>${m.license}</td>
+        <td>${r ? "★".repeat(r) + "☆".repeat(5 - r) : "未打分"}${n ? " · " + n : ""}</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+document.getElementById("speedSelect").onchange = () => {
+  const sp = parseFloat(document.getElementById("speedSelect").value);
+  document.querySelectorAll("audio").forEach(a => a.playbackRate = sp);
+};
+
+document.getElementById("blindBtn").onclick = (e) => {
+  stopAllAudio();
+  blindMode = !blindMode;
+  if (blindMode) blindOrder = shuffle(DATA.models.map(m => m.key));
+  e.target.classList.toggle("active", blindMode);
+  e.target.textContent = blindMode ? "退出盲听（揭晓模型）" : "开启盲听模式";
+  renderCards();
+};
+
+document.getElementById("stopBtn").onclick = () => stopAllAudio();
+
+document.getElementById("copyBtn").onclick = async () => {
+  const lines = ["本地 TTS 选型结果："];
+  if (userState.picked) {
+    const pm = DATA.models.find(m => m.key === userState.picked);
+    lines.push(`首选模型：${pm ? pm.name : userState.picked}`);
+  }
+  DATA.models.forEach(m => {
+    const r = userState.ratings[m.key] || 0;
+    const n = userState.notes[m.key] || "";
+    if (r || n || userState.picked === m.key) {
+      lines.push(`- ${m.name}：${r ? r + "星" : "未打分"}${n ? "（" + n + "）" : ""}`);
+    }
+  });
+  const text = lines.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById("copyToast").textContent = "已复制到剪贴板";
+  } catch {
+    prompt("请复制以下选型结果：", text);
+  }
+  setTimeout(() => { document.getElementById("copyToast").textContent = ""; }, 2500);
+};
+
+document.getElementById("resetBtn").onclick = () => {
+  userState = { ratings: {}, notes: {}, picked: null };
+  saveState();
+  renderCards();
+  renderSummary();
+};
+
+fetch("data.json")
+  .then(r => r.json())
+  .then(data => {
+    DATA = data;
+    document.getElementById("statusBadge").textContent = `已加载 ${data.models.length} 组方案 · ${data.samples.length * data.models.length} 条音频`;
+    renderTabs();
+    renderBanner();
+    renderCards();
+    renderSummary();
+  })
+  .catch(err => {
+    document.getElementById("statusBadge").textContent = "加载 data.json 失败：" + err;
+  });
+</script>
+</body>
+</html>

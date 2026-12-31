@@ -63,7 +63,7 @@ from app.vision.page_ocr import (  # noqa: E402
 from app.vision.stability import DetectionConfig  # noqa: E402
 
 OCR_URL = "http://127.0.0.1:8002/v1/chat/completions"
-OCR_MODEL = "PaddleOCR-VL-1.6"
+OCR_MODEL = "PaddleOCR-VL-1.8"
 HWR_URL = "http://127.0.0.1:8001/v1/chat/completions"
 HWR_MODEL = "Qwen3.5-2B"
 
@@ -1099,7 +1099,7 @@ async def run_scheme2_crop_resize_jpeg(
 
 def analyze_scheme3_vllm_and_spec_decode(e2e_pages: dict[str, Any]) -> dict[str, Any]:
     print("\n=== [Scheme 3] vLLM 模型精度、日志检查与 Spotting N-gram 重复模式实测 ===")
-    ocr_cfg = json.loads((ROOT / "models/PaddleOCR-VL-1.6/config.json").read_text(encoding="utf-8"))
+    ocr_cfg = json.loads((ROOT / "models/PaddleOCR-VL-1.8/config.json").read_text(encoding="utf-8"))
     hwr_cfg = json.loads((ROOT / "models/Qwen3.5-2B/config.json").read_text(encoding="utf-8"))
 
     ocr_log = (ROOT / "deploy/logs/ocr.log").read_text(encoding="utf-8", errors="ignore")
@@ -1120,8 +1120,8 @@ def analyze_scheme3_vllm_and_spec_decode(e2e_pages: dict[str, Any]) -> dict[str,
         "rotary_jit_warning": "Triton kernel JIT compilation during inference: rotary_kernel" in ocr_log,
     }
 
-    # 用真实 PaddleOCR-VL-1.6 tokenizer 统计 Spotting 输出中的 <|LOC_xxx|> 占比与 N-gram 命中率
-    tok = AutoTokenizer.from_pretrained(str(ROOT / "models/PaddleOCR-VL-1.6"))
+    # 用真实 PaddleOCR-VL-1.8 tokenizer 统计 Spotting 输出中的 <|LOC_xxx|> 占比与 N-gram 命中率
+    tok = AutoTokenizer.from_pretrained(str(ROOT / "models/PaddleOCR-VL-1.8"))
     loc_token_stats: dict[str, Any] = {}
     all_chunk_token_seqs: list[list[int]] = []
 

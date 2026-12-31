@@ -279,6 +279,89 @@ EN_MACRO_EDGES: list[dict[str, str]] = [
 ]
 
 
+TERM_SPECS: dict[str, dict[str, Any]] = {
+    "7a": {
+        "term_id": "7a",
+        "label": "七年级上册",
+        "grade": "七年级",
+        "term_label": "七年级上学期",
+        "math_anchor": "3.2",
+        "math_macro": "mn_lin_eq",
+        "math_focus": "合并同类项与移项变号 · 一元一次方程规范求解",
+        "en_anchor": "en_7a_u5",
+        "en_macro": "gc_tenses",
+        "en_focus": "实义动词一般现在时第三人称单数与 do / does 助动词",
+    },
+    "7b": {
+        "term_id": "7b",
+        "label": "七年级下册",
+        "grade": "七年级",
+        "term_label": "七年级下学期",
+        "math_anchor": "8.2",
+        "math_macro": "mn_lin_eq",
+        "math_focus": "代入与加减消元法解二元一次方程组",
+        "en_anchor": "en_7b_u6",
+        "en_macro": "gc_tenses",
+        "en_focus": "现在进行时 am / is / are + V-ing 结构与分词变化",
+    },
+    "8a": {
+        "term_id": "8a",
+        "label": "八年级上册",
+        "grade": "八年级",
+        "term_label": "八年级上学期",
+        "math_anchor": "14.3",
+        "math_macro": "mn_alg",
+        "math_focus": "提公因式法与平方差、完全平方公式因式分解",
+        "en_anchor": "en_8a_u10",
+        "en_macro": "gc_adverbial_clause",
+        "en_focus": "if 引导的条件状语从句（主将从现）与 should 提建议",
+    },
+    "8b": {
+        "term_id": "8b",
+        "label": "八年级下册",
+        "grade": "八年级",
+        "term_label": "八年级下学期",
+        "math_anchor": "19.2",
+        "math_macro": "mn_coord_lin",
+        "math_focus": "一次函数 y = kx + b 图象增减性与解析式求解",
+        "en_anchor": "en_8b_u8",
+        "en_macro": "gc_tenses",
+        "en_focus": "现在完成时 have / has + 过去分词与 already / yet 用法",
+    },
+    "9a": {
+        "term_id": "9a",
+        "label": "九年级上册",
+        "grade": "九年级",
+        "term_label": "九年级上学期 · 第 10 周",
+        "math_anchor": "21.2.3",
+        "math_macro": "mn_quad_eq",
+        "math_focus": "提公因式与十字相乘法解方程 · 警惕两边同除含未知数因式导致丢根",
+        "en_anchor": "en_9_u5",
+        "en_macro": "gc_passive",
+        "en_focus": "be made of / from / in 辨析 · 一般现在时被动语态 am/is/are + done",
+    },
+    "9b": {
+        "term_id": "9b",
+        "label": "九年级下册",
+        "grade": "九年级",
+        "term_label": "九年级下学期",
+        "math_anchor": "27.2",
+        "math_macro": "mn_sim_trig",
+        "math_focus": "相似三角形判定定理与周长比、面积比性质应用",
+        "en_anchor": "en_9_u12",
+        "en_macro": "gc_tenses",
+        "en_focus": "过去完成时 had + 过去分词表示“过去的过去”与从句衔接",
+    },
+}
+
+DEFAULT_TERM = "9a"
+
+
+def normalize_term(term: str | None) -> str:
+    t = str(term or "").strip().lower()
+    return t if t in TERM_SPECS else DEFAULT_TERM
+
+
 def _det_mastery(seed_key: str, low: int, high: int) -> int:
     h = 2166136261
     for ch in seed_key:
@@ -286,8 +369,9 @@ def _det_mastery(seed_key: str, low: int, high: int) -> int:
     return low + (h % (high - low + 1))
 
 
-@lru_cache(maxsize=1)
-def load_base_graphs() -> dict[str, dict[str, Any]]:
+@lru_cache(maxsize=8)
+def load_base_graphs(term: str = DEFAULT_TERM) -> dict[str, dict[str, Any]]:
+    norm_term = normalize_term(term)
     g7 = _load_json("raw_math_g7.json").get("books", [])
     g89 = _load_json("raw_math_g8_g9.json").get("books", [])
     math_books = [*g7, *g89]
@@ -299,14 +383,14 @@ def load_base_graphs() -> dict[str, dict[str, Any]]:
     en_books = [*en78, *en9]
 
     return {
-        "math": _build_math_graph(math_books),
-        "en": _build_en_graph(en_books, grammar_clusters),
+        "math": _build_math_graph(math_books, norm_term),
+        "en": _build_en_graph(en_books, grammar_clusters, norm_term),
     }
 
 
-def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
-    # 当前学习锚点：九年级上册 · 第二十一章 一元二次方程 · 21.2.3 因式分解法
-    current_code = "21.2.3"
+def _build_math_graph(books: list[dict[str, Any]], term: str = DEFAULT_TERM) -> dict[str, Any]:
+    spec = TERM_SPECS[normalize_term(term)]
+    current_code = spec["math_anchor"]
     all_codes: list[str] = []
     for b in books:
         for ch in b.get("chapters", []):
@@ -320,6 +404,18 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
     total_count = len(all_codes)
 
     enriched_books = copy.deepcopy(books)
+    cur_book_info: dict[str, Any] = {}
+    cur_ch_info: dict[str, Any] = {}
+    cur_sec_info: dict[str, Any] = {}
+
+    # 定位当前小节所在章号
+    cur_ch_num = 21
+    for b in enriched_books:
+        for ch in b.get("chapters", []):
+            if any(s.get("code") == current_code for s in ch.get("sections", [])):
+                cur_ch_num = int(ch.get("num", 21))
+                break
+
     seq = 0
     for b in enriched_books:
         b_lit = 0
@@ -328,6 +424,7 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
             ch_lit = 0
             ch_mastery_sum = 0
             secs = ch.get("sections", [])
+            is_cur_ch = int(ch.get("num", 0)) == cur_ch_num
             for i, sec in enumerate(secs):
                 code = sec["code"]
                 sec["node_id"] = f"math_{code}"
@@ -340,24 +437,26 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
                 if seq < cur_idx:
                     sec["status"] = "mastered"
                     base_m = _det_mastery(code, 78, 97)
-                    # 第21章刚学完的前几节掌握度贴合 74% 章节画像
-                    if ch.get("num") == 21:
+                    if ch.get("num") == 21 and current_code == "21.2.3":
                         base_m = {"21.1": 86, "21.2": 78, "21.2.1": 80, "21.2.2": 74}.get(code, 78)
                     sec["mastery"] = base_m
-                    sec["today"] = ch.get("num") == 21 and code in ("21.2.2", "21.2.3")
+                    sec["today"] = is_cur_ch and (seq == cur_idx - 1)
                     lit_count += 1
                     b_lit += 1
                     ch_lit += 1
                 elif seq == cur_idx:
                     sec["status"] = "learning"
-                    sec["mastery"] = 68
+                    sec["mastery"] = 68 if current_code == "21.2.3" else 72
                     sec["today"] = True
                     lit_count += 1
                     b_lit += 1
                     ch_lit += 1
-                elif ch.get("num") == 21:
+                    cur_book_info = b
+                    cur_ch_info = ch
+                    cur_sec_info = sec
+                elif is_cur_ch:
                     sec["status"] = "next"
-                    sec["mastery"] = 25 if i == secs.index(sec) else 0
+                    sec["mastery"] = 25 if seq == cur_idx + 1 else 0
                     sec["today"] = False
                 else:
                     sec["status"] = "locked"
@@ -377,9 +476,14 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
 
             ch["total_sections"] = len(secs)
             ch["lit_sections"] = ch_lit
-            if ch.get("num") == 21:
+            if is_cur_ch:
                 ch["status"] = "learning"
-                ch["mastery"] = 74
+                if current_code == "21.2.3":
+                    ch["mastery"] = 74
+                else:
+                    lit_in_ch = [s["mastery"] for s in secs if s["status"] in ("mastered", "learning")]
+                    ch["mastery"] = round(sum(lit_in_ch) / len(lit_in_ch)) if lit_in_ch else 72
+                cur_ch_info = ch
             elif ch_lit == len(secs) and secs:
                 ch["status"] = "mastered"
                 ch["mastery"] = round(ch_mastery_sum / len(secs))
@@ -393,19 +497,23 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
     pct = round(lit_count * 100 / total_count) if total_count else 70
     return {
         "subject": "math",
+        "term": normalize_term(term),
+        "term_label": spec["label"],
         "title": "初中数学",
         "en_title": "Mathematics",
         "publisher": "人教版 · 七年级上册 — 九年级下册",
         "current": {
-            "book_id": "math_9a",
-            "book_title": "九年级上册",
-            "chapter_id": "math_ch21",
-            "chapter_no": "第二十一章",
-            "chapter_title": "一元二次方程",
+            "term": normalize_term(term),
+            "term_label": spec["label"],
+            "book_id": cur_book_info.get("book_id", "math_9a"),
+            "book_title": cur_book_info.get("title", "九年级上册"),
+            "chapter_id": f"math_ch{cur_ch_info.get('num', 21)}",
+            "chapter_no": cur_ch_info.get("no", "第二十一章"),
+            "chapter_title": cur_ch_info.get("title", "一元二次方程"),
             "section_code": current_code,
-            "section_title": "因式分解法",
-            "chapter_mastery": 74,
-            "today_focus": "提公因式与十字相乘法解方程 · 警惕两边同除含未知数因式导致丢根",
+            "section_title": cur_sec_info.get("title", "因式分解法"),
+            "chapter_mastery": int(cur_ch_info.get("mastery", 74)),
+            "today_focus": spec["math_focus"],
         },
         "stats": {
             "lit_nodes": lit_count,
@@ -420,9 +528,9 @@ def _build_math_graph(books: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str, Any]]) -> dict[str, Any]:
-    # 当前学习锚点：九年级全一册 · Unit 5 What are the shirts made of?
-    current_uid = "en_9_u5"
+def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str, Any]], term: str = DEFAULT_TERM) -> dict[str, Any]:
+    spec = TERM_SPECS[normalize_term(term)]
+    current_uid = spec["en_anchor"]
     all_uids: list[str] = []
     for b in books:
         for u in b.get("units", []):
@@ -437,11 +545,14 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
     total_vocab = 0
 
     enriched_books = copy.deepcopy(books)
+    cur_book_info: dict[str, Any] = {}
+    cur_unit_info: dict[str, Any] = {}
     seq = 0
     prev_uid = None
     for b in enriched_books:
         b_lit = 0
         units = b.get("units", [])
+        is_cur_book = any(u.get("unit_id") == current_uid for u in units)
         for u in units:
             uid = u["unit_id"]
             v_cnt = int(u.get("vocab_count", 28))
@@ -450,7 +561,7 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
             if seq < cur_idx:
                 u["status"] = "mastered"
                 u["mastery"] = _det_mastery(uid, 80, 96)
-                u["today"] = uid == "en_9_u4"
+                u["today"] = seq == cur_idx - 1
                 lit_units += 1
                 b_lit += 1
                 lit_vocab += v_cnt
@@ -461,7 +572,9 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
                 lit_units += 1
                 b_lit += 1
                 lit_vocab += round(v_cnt * 0.68)
-            elif b.get("book_id") == "en_9" and seq <= cur_idx + 2:
+                cur_book_info = b
+                cur_unit_info = u
+            elif is_cur_book and seq <= cur_idx + 2:
                 u["status"] = "next"
                 u["mastery"] = 20 if seq == cur_idx + 1 else 0
                 u["today"] = False
@@ -503,18 +616,25 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
             gc["active"] = False
 
     pct = round(lit_units * 100 / total_units) if total_units else 80
+    norm_t = normalize_term(term)
+    en_book_display = spec["label"] if norm_t in ("9a", "9b") else cur_book_info.get("title", "九年级全一册")
     return {
         "subject": "en",
+        "term": norm_t,
+        "term_label": spec["label"],
         "title": "初中英语",
         "en_title": "English",
         "publisher": "人教版 Go for it! · 七年级上册 — 九年级全一册",
         "current": {
-            "book_id": "en_9",
-            "book_title": "九年级全一册",
+            "term": norm_t,
+            "term_label": spec["label"],
+            "book_id": cur_book_info.get("book_id", "en_9"),
+            "book_title": cur_book_info.get("title", "九年级全一册"),
+            "display_book_title": en_book_display,
             "unit_id": current_uid,
-            "unit_code": "Unit 5",
-            "unit_title": "What are the shirts made of?",
-            "grammar_focus": "一般现在时的被动语态 · 主将从现句法衔接",
+            "unit_code": cur_unit_info.get("code", "Unit 5"),
+            "unit_title": cur_unit_info.get("title", "What are the shirts made of?"),
+            "grammar_focus": cur_unit_info.get("grammar_focus") or "一般现在时的被动语态 · 主将从现句法衔接",
             "featured_word": {
                 "word": "glass",
                 "phonetic": "/ɡlɑːs/",
@@ -523,8 +643,8 @@ def _build_en_graph(books: list[dict[str, Any]], grammar_clusters: list[dict[str
                 "phrase": "made of glass",
                 "source": "九全 Unit 5",
             },
-            "unit_mastery": 76,
-            "today_focus": "be made of / from / in 辨析 · 一般现在时被动语态 am/is/are + done",
+            "unit_mastery": int(cur_unit_info.get("mastery", 76)),
+            "today_focus": spec["en_focus"],
         },
         "stats": {
             "lit_nodes": lit_units,
@@ -633,7 +753,9 @@ def _attach_macro_graph(graph: dict[str, Any]) -> dict[str, Any]:
             unit_lookup[u["unit_id"]] = (b, u)
 
     cur_uid = graph.get("current", {}).get("unit_id", "en_9_u5")
-    current_macro_id = "gc_passive"
+    norm_t = normalize_term(graph.get("term") or graph.get("current", {}).get("term"))
+    preferred_en_macro = TERM_SPECS[norm_t]["en_macro"]
+    current_macro_id = preferred_en_macro
     covered_uids: set[str] = set()
     clusters = copy.deepcopy(graph.get("grammar_clusters") or [])
     for gc in clusters:
@@ -644,6 +766,7 @@ def _attach_macro_graph(graph: dict[str, Any]) -> dict[str, Any]:
         clusters[0]["unit_ids"] = list(dict.fromkeys([*(clusters[0].get("unit_ids") or []), *uncovered]))
 
     macro_nodes = []
+    matched_macro_ids: list[str] = []
     for idx, gc in enumerate(clusters):
         cid = gc["cluster_id"]
         meta = EN_MACRO_META.get(
@@ -681,10 +804,8 @@ def _attach_macro_graph(graph: dict[str, Any]) -> dict[str, Any]:
                 }
             )
         child_keys = [c["key"] for c in children]
-        if cur_uid == "en_9_u5" and cid == "gc_passive":
-            current_macro_id = cid
-        elif cur_uid in child_keys and current_macro_id != "gc_passive":
-            current_macro_id = cid
+        if cur_uid in child_keys:
+            matched_macro_ids.append(cid)
         lit_children = [c for c in children if c["status"] in ("mastered", "learning") or c["mastery"] > 0]
         lit_cnt = len(lit_children)
         tot_cnt = len(children)
@@ -719,6 +840,11 @@ def _attach_macro_graph(graph: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    if preferred_en_macro in matched_macro_ids:
+        current_macro_id = preferred_en_macro
+    elif matched_macro_ids:
+        current_macro_id = matched_macro_ids[0]
+
     graph["macro_graph"] = {
         "lanes": [
             {"lane": 0, "title": "词法与时态根基", "sub": "词性构词 → 八大核心时态 → 比较等级"},
@@ -742,8 +868,13 @@ def match_question_node(subject: str, tag: str | None) -> str | None:
     return None
 
 
-def get_subject_graph(subject: str, session_data: dict[str, Any] | None = None) -> dict[str, Any]:
-    graphs = load_base_graphs()
+def get_subject_graph(
+    subject: str,
+    session_data: dict[str, Any] | None = None,
+    term: str | None = None,
+) -> dict[str, Any]:
+    norm_t = normalize_term(term or (session_data or {}).get("learning_term"))
+    graphs = load_base_graphs(norm_t)
     if subject not in graphs:
         raise KeyError(subject)
     graph = copy.deepcopy(graphs[subject])
@@ -918,9 +1049,14 @@ def get_node_mastery(
     return {"node_key": node_key, "title": "", "mastery": 0, "status": "learning"}
 
 
-def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str, Any]:
-    math_g = get_subject_graph("math", session_data)
-    en_g = get_subject_graph("en", session_data)
+def get_overview_payload(
+    session_data: dict[str, Any] | None = None,
+    term: str | None = None,
+) -> dict[str, Any]:
+    norm_t = normalize_term(term or (session_data or {}).get("learning_term"))
+    spec = TERM_SPECS[norm_t]
+    math_g = get_subject_graph("math", session_data, term=norm_t)
+    en_g = get_subject_graph("en", session_data, term=norm_t)
 
     questions = list((session_data or {}).get("questions", {}).values())
     scored_qs = [q for q in questions if q.get("qtype") not in ("listening", "writing")]
@@ -968,8 +1104,9 @@ def get_overview_payload(session_data: dict[str, Any] | None = None) -> dict[str
     return {
         "student": {
             "name": "小宇",
-            "grade": "九年级",
-            "term_label": "九年级上学期 · 第 10 周",
+            "grade": spec["grade"],
+            "term": norm_t,
+            "term_label": spec["term_label"],
             "streak_days": 23,
             "knowledge_lit_pct": overall_lit_pct,
             "mistake_freshness_pct": freshness_pct,

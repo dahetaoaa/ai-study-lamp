@@ -8,7 +8,7 @@ const REASONS = {
   settling: '正在等待稳定', ready: '正在识别', candidate: '正在核对纸面',
   already_captured: '本页已识别，等待换页', duplicate: '内容相同，已复用原结果',
   scene_changed: '检测到换页', blurry: '画面模糊，请调整距离或光线',
-  low_content: '未检测到清晰题目文字，请放正试卷',
+  low_content: '未检测到清晰题目文字，请调整纸张位置',
   unmatched: '未匹配到已入库试卷', incomplete_page: '试卷未完全入镜',
   no_camera: '真实相机不可用', camera_stalled: '相机画面未更新', detector_error: '检测异常，正在重试',
 };

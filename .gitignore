@@ -32,3 +32,10 @@ __pycache__/
 /大屏学习看板/
 /说明.txt
 .DS_Store
+
+# TTS evaluation: third-party repos, weights, environments and generated audio
+/tools/tts_eval/repos/
+/tools/tts_eval/models/
+/tools/tts_eval/venvs/
+/tools/tts_eval/audio/
+/tools/tts_eval/*.wav

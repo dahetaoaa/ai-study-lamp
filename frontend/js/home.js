@@ -10,7 +10,8 @@ import {
   defaultCompanion,
   formatCompanionView,
 } from './store.js';
-import { $, $$, esc, tex, store } from './util.js';
+import { $, $$, esc, tex, store, confirmTap } from './util.js';
+import { createPostureCompanion } from './posture-companion.js';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const STATUS_LABEL = {
@@ -56,6 +57,7 @@ const FALLBACK_GRAPHS = {
         ] },
         { macro_id: 'mn_lin_eq', title: '一次方程与不等式', short_title: '一次方程·不等式', domain: '数与代数', lane: 0, stage: 1, pos: [265, 225], status: 'mastered', mastery: 90, lit_count: 11, total_count: 11, today: false, summary: '一次方程、二元一次方程组与不等式组。', children: [
           { key: '3.2', code: '3.2', title: '一元一次方程解法与应用', status: 'mastered', mastery: 91, key_points: ['去分母勿漏乘常数项，移项要变号'], formulas: [] },
+          { key: '8.2', code: '8.2', title: '消元——解二元一次方程组', status: 'mastered', mastery: 89, key_points: ['代入消元法与加减消元法化二元为一元'], formulas: [] },
           { key: '9.1', code: '9.1', title: '不等式的性质与解集', status: 'mastered', mastery: 88, key_points: ['两边同乘除负数时，不等号方向必须改变'], formulas: [] },
         ] },
         { macro_id: 'mn_frac_rad', title: '分式与二次根式', short_title: '分式·二次根式', domain: '数与代数', lane: 0, stage: 2, pos: [445, 90], status: 'mastered', mastery: 88, lit_count: 6, total_count: 6, today: false, summary: '分式方程验根与二次根式化简。', children: [
@@ -157,8 +159,11 @@ const FALLBACK_GRAPHS = {
           { key: 'en_8a_u1', code: '八上 Unit 1', title: '复合不定代词用法', status: 'mastered', mastery: 88, key_points: ['形容词修饰 something/anything 必须后置'] },
         ] },
         { macro_id: 'gc_tenses', title: '动词八大核心时态', short_title: '八大核心时态', domain: '词法与时态根基', lane: 0, stage: 1, pos: [320, 125], status: 'mastered', mastery: 84, lit_count: 11, total_count: 14, today: false, summary: '一般、进行、完成时态时间标志与动词变形。', children: [
+          { key: 'en_7a_u5', code: '七上 Unit 5', title: '实义动词一般现在时与助动词 do/does', status: 'mastered', mastery: 89, key_points: ['第三人称单数谓语加 -s/-es，疑问否定借助 does 还原动词原形'] },
+          { key: 'en_7b_u6', code: '七下 Unit 6', title: '现在进行时 am/is/are + V-ing', status: 'mastered', mastery: 87, key_points: ['表示此刻正在进行的动作，注意重读闭音节双写尾字母加 -ing'] },
           { key: 'en_8b_u8', code: '八下 Unit 8', title: '现在完成时 have/has done', status: 'mastered', mastery: 85, key_points: ['短暂性动词转换成延续性状态才能接 for + 时间段'] },
           { key: 'en_9_u4', code: '九全 Unit 4', title: 'used to 过去习惯对比', status: 'mastered', mastery: 82, key_points: ['used to do 过去常常 vs be used to doing 习惯于做'] },
+          { key: 'en_9_u12', code: '九全 Unit 12', title: '过去完成时 had + 过去分词', status: 'locked', mastery: 0, key_points: ['表示在过去某一时间或动作之前已经完成的动作（过去的过去）'] },
         ] },
         { macro_id: 'gc_comparison', title: '形容词副词比较等级', short_title: '比较级·最高级', domain: '词法与时态根基', lane: 0, stage: 2, pos: [330, 265], status: 'mastered', mastery: 87, lit_count: 4, total_count: 4, today: false, summary: '原级、比较级与最高级句式。', children: [
           { key: 'en_8a_u4', code: '八上 Unit 4', title: '最高级与比较级结构', status: 'mastered', mastery: 87, key_points: ['one of the + 形容词最高级 + 可数名词复数'] },
@@ -208,6 +213,82 @@ const FALLBACK_GRAPHS = {
     },
   },
 };
+
+const TERM_OPTIONS = [
+  { id: '7a', label: '七年级上册', grade: '七年级', mathBookId: 'math_7a', enBookId: 'en_7a', mathMacro: 'mn_lin_eq', mathKey: '3.2', mathTitle: '七年级上册 · 第三章 一元一次方程', mathSectionTitle: '一元一次方程解法与应用', enMacro: 'gc_tenses', enKey: 'en_7a_u5', enBookTitle: '七年级上册', enUnitCode: 'Unit 5', progressRank: 0 },
+  { id: '7b', label: '七年级下册', grade: '七年级', mathBookId: 'math_7b', enBookId: 'en_7b', mathMacro: 'mn_lin_eq', mathKey: '8.2', mathTitle: '七年级下册 · 第八章 二元一次方程组', mathSectionTitle: '消元——解二元一次方程组', enMacro: 'gc_tenses', enKey: 'en_7b_u6', enBookTitle: '七年级下册', enUnitCode: 'Unit 6', progressRank: 1 },
+  { id: '8a', label: '八年级上册', grade: '八年级', mathBookId: 'math_8a', enBookId: 'en_8a', mathMacro: 'mn_alg', mathKey: '14.3', mathTitle: '八年级上册 · 第十四章 整式的乘法与因式分解', mathSectionTitle: '提公因式法与公式法因式分解', enMacro: 'gc_adverbial_clause', enKey: 'en_8a_u10', enBookTitle: '八年级上册', enUnitCode: 'Unit 10', progressRank: 2 },
+  { id: '8b', label: '八年级下册', grade: '八年级', mathBookId: 'math_8b', enBookId: 'en_8b', mathMacro: 'mn_coord_lin', mathKey: '19.2', mathTitle: '八年级下册 · 第十九章 一次函数', mathSectionTitle: '一次函数 y=kx+b 图象与性质', enMacro: 'gc_tenses', enKey: 'en_8b_u8', enBookTitle: '八年级下册', enUnitCode: 'Unit 8', progressRank: 3 },
+  { id: '9a', label: '九年级上册', grade: '九年级', mathBookId: 'math_9a', enBookId: 'en_9', mathMacro: 'mn_quad_eq', mathKey: '21.2.3', mathTitle: '九年级上册 · 第二十一章 一元二次方程', mathSectionTitle: '因式分解法', enMacro: 'gc_passive', enKey: 'en_9_u5', enBookTitle: '九年级上册', enUnitCode: 'Unit 5', progressRank: 4 },
+  { id: '9b', label: '九年级下册', grade: '九年级', mathBookId: 'math_9b', enBookId: 'en_9', mathMacro: 'mn_sim_trig', mathKey: '27.2', mathTitle: '九年级下册 · 第二十七章 相似', mathSectionTitle: '相似三角形的判定与性质', enMacro: 'gc_tenses', enKey: 'en_9_u12', enBookTitle: '九年级下册', enUnitCode: 'Unit 12', progressRank: 5 },
+];
+const VALID_TERMS = new Set(TERM_OPTIONS.map((t) => t.id));
+
+function buildFallbackGraphForTerm(subject, termId) {
+  const base = JSON.parse(JSON.stringify(FALLBACK_GRAPHS[subject] || FALLBACK_GRAPHS.math));
+  const spec = TERM_OPTIONS.find((t) => t.id === termId) || TERM_OPTIONS[4];
+  base.term = spec.id;
+  base.term_label = spec.label;
+  if (subject === 'math') {
+    base.current.term = spec.id;
+    base.current.term_label = spec.label;
+    base.current.book_id = spec.mathBookId;
+    base.current.book_title = spec.label;
+    base.current.section_code = spec.mathKey;
+    base.current.section_title = spec.mathSectionTitle;
+    base.macro_graph.current_macro_id = spec.mathMacro;
+  } else {
+    base.current.term = spec.id;
+    base.current.term_label = spec.label;
+    base.current.book_id = spec.enBookId;
+    base.current.book_title = spec.enBookTitle;
+    base.current.display_book_title = spec.enBookTitle;
+    base.current.unit_id = spec.enKey;
+    base.current.unit_code = spec.enUnitCode;
+    base.macro_graph.current_macro_id = spec.enMacro;
+  }
+  const targetMacro = subject === 'math' ? spec.mathMacro : spec.enMacro;
+  const targetKey = subject === 'math' ? spec.mathKey : spec.enKey;
+  const maxStage = spec.progressRank;
+  for (const mn of base.macro_graph.nodes || []) {
+    if (mn.macro_id === targetMacro) {
+      mn.status = 'learning';
+      mn.today = true;
+      if (!mn.mastery) mn.mastery = 72;
+      if (!mn.lit_count) mn.lit_count = Math.max(1, Math.ceil((mn.total_count || 2) / 2));
+    } else if (mn.stage < maxStage) {
+      mn.status = 'mastered';
+      mn.today = false;
+      if (!mn.mastery) mn.mastery = 85;
+      mn.lit_count = mn.total_count;
+    } else if (mn.stage === maxStage) {
+      mn.status = 'next';
+      mn.today = false;
+      if (!mn.mastery) mn.mastery = 35;
+    } else {
+      mn.status = 'locked';
+      mn.today = false;
+      mn.mastery = 0;
+      mn.lit_count = 0;
+    }
+    for (const ch of mn.children || []) {
+      if (ch.key === targetKey) {
+        ch.status = 'learning';
+        ch.today = true;
+        if (!ch.mastery) ch.mastery = 72;
+      } else if (mn.status === 'mastered') {
+        ch.status = 'mastered';
+        ch.today = false;
+        if (!ch.mastery) ch.mastery = 86;
+      } else if (mn.status === 'locked') {
+        ch.status = 'locked';
+        ch.today = false;
+        ch.mastery = 0;
+      }
+    }
+  }
+  return base;
+}
 
 function greetingByHour(h) {
   if (h < 6) return '夜深了';
@@ -266,7 +347,7 @@ export function renderCompanionDom(comp = S.d.companion, opts = {}) {
 
   const banner = $('#railPhoneBanner');
   if (banner) {
-    banner.hidden = !view.phonePresent;
+    banner.hidden = !view.alertActive;
     banner.textContent = view.bannerText;
   }
 
@@ -280,7 +361,7 @@ export function renderCompanionDom(comp = S.d.companion, opts = {}) {
 }
 
 export function createHomeAndGraph(app) {
-  const savedStyle = store.get('aixb-kg-style');
+  const savedTerm = store.get('aixb-kg-term');
   const state = {
     route: 'overview', // overview | math | en | workbench | vocab | notes | mistakes
     wbTab: 'hw',
@@ -288,8 +369,8 @@ export function createHomeAndGraph(app) {
     graphs: { math: null, en: null },
     kgSubj: 'math',
     kgMode: 'map', // map | syllabus
-    kgStyle: ['net', 'lane', 'radial'].includes(savedStyle) ? savedStyle : 'net',
-    kgBook: 'all',
+    kgStyle: 'radial',
+    kgTerm: VALID_TERMS.has(savedTerm) ? savedTerm : '9a',
     kgQuery: '',
     expandedMacroId: null, // 大节点展开状态（点击大节点展开下辖小节）
     selectedNodeKey: null, // 选中的具体小节
@@ -313,7 +394,7 @@ export function createHomeAndGraph(app) {
   async function loadOverview() {
     if (typeof fetch !== 'function') return;
     try {
-      const r = await fetch('api/knowledge/overview');
+      const r = await fetch(`api/knowledge/overview?term=${encodeURIComponent(state.kgTerm)}`);
       if (r.ok) {
         state.overview = await r.json();
         renderOverview();
@@ -325,10 +406,12 @@ export function createHomeAndGraph(app) {
   }
 
   async function ensureGraph(subject, force = false) {
-    if (state.graphs[subject] && !force) return state.graphs[subject];
+    if (state.graphs[subject] && state.graphs[subject].term === state.kgTerm && !force) {
+      return state.graphs[subject];
+    }
     if (typeof fetch === 'function') {
       try {
-        const r = await fetch(`api/knowledge/graph/${encodeURIComponent(subject)}`);
+        const r = await fetch(`api/knowledge/graph/${encodeURIComponent(subject)}?term=${encodeURIComponent(state.kgTerm)}`);
         if (r.ok) {
           state.graphs[subject] = await r.json();
           return state.graphs[subject];
@@ -337,8 +420,8 @@ export function createHomeAndGraph(app) {
         /* ignore */
       }
     }
-    if (!state.graphs[subject]) {
-      state.graphs[subject] = JSON.parse(JSON.stringify(FALLBACK_GRAPHS[subject] || FALLBACK_GRAPHS.math));
+    if (!state.graphs[subject] || state.graphs[subject].term !== state.kgTerm || force) {
+      state.graphs[subject] = buildFallbackGraphForTerm(subject, state.kgTerm);
     }
     return state.graphs[subject];
   }
@@ -375,6 +458,10 @@ export function createHomeAndGraph(app) {
       state.route = route;
     }
     if (opts.wbTab) state.wbTab = opts.wbTab;
+    if (opts.term && VALID_TERMS.has(opts.term)) {
+      state.kgTerm = opts.term;
+      store.set('aixb-kg-term', opts.term);
+    }
     if (opts.style && ['net', 'lane', 'radial'].includes(opts.style)) {
       state.kgStyle = opts.style;
       state.kgMode = 'map';
@@ -428,7 +515,6 @@ export function createHomeAndGraph(app) {
       } else if (prevRoute !== 'math' && prevRoute !== 'en') {
         state.returnQuestion = null;
       }
-      state.kgBook = opts.bookId || 'all';
       state.netTransform = { x: 0, y: 0, scale: 1 };
       await ensureGraph(state.kgSubj, opts.refresh);
       const g = state.graphs[state.kgSubj];
@@ -513,13 +599,8 @@ export function createHomeAndGraph(app) {
     app.send?.(modeMsg);
   }
 
-  function setRingPct(circleEl, valEl, pct) {
-    if (!circleEl || !valEl) return;
-    const C = 2 * Math.PI * 18;
-    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-    circleEl.setAttribute('stroke-dasharray', C.toFixed(1));
-    circleEl.setAttribute('stroke-dashoffset', (C * (1 - clamped / 100)).toFixed(1));
-    valEl.textContent = `${Math.round(clamped)}%`;
+  function setPct(valEl, pct) {
+    if (valEl) valEl.textContent = `${Math.round(Math.max(0, Math.min(100, Number(pct) || 0)))}%`;
   }
 
   function renderRailStats() {
@@ -561,7 +642,7 @@ export function createHomeAndGraph(app) {
         : '暂无待复习错题';
     const mkPill = $('#fnMkPill');
     mkPill.textContent = String(dueTotal);
-    mkPill.classList.toggle('alert', dueTotal > 0);
+    $('#fnMkVal')?.classList.toggle('alert', dueTotal > 0);
     const alertDot = $('#railToolsAlertDot');
     if (alertDot) alertDot.hidden = dueTotal <= 0;
     $('#fnMkBar').style.width = `${freshPct}%`;
@@ -570,7 +651,7 @@ export function createHomeAndGraph(app) {
     const latestNote = latestEvaluatedNote();
     const noteScore = latestNote ? latestNote.score : (state.overview?.tasks?.notes?.last_score ?? 73);
     $('#fnNoteBar').style.width = `${Math.max(0, Math.min(100, noteScore))}%`;
-    $('#fnNoteStat').textContent = latestNote ? `${noteScore}分` : `上次 ${noteScore}`;
+    $('#fnNoteStat').textContent = String(noteScore);
 
     const vocabMistakes = Number(S.d.vocab?.mistakes_count ?? state.overview?.tasks?.vocab?.mistakes_count ?? 0);
     $('#fnVocabSub').textContent = vocabMistakes ? `推荐 12 词 · 错词 ${vocabMistakes}` : '智能推荐 12 词';
@@ -589,34 +670,34 @@ export function createHomeAndGraph(app) {
     $('#railStudentGrade').textContent = ov.student.grade;
     $('#railStreak').textContent = ov.student.streak_days;
     $('#kpiStreakVal').textContent = ov.student.streak_days;
-    const brief = $('#kpiLitBrief');
-    if (brief) brief.textContent = `${Math.round(ov.student.knowledge_lit_pct || 74)}%`;
 
-    setRingPct($('#kpiLitCircle'), $('#kpiLitVal'), ov.student.knowledge_lit_pct);
-    setRingPct($('#kpiFreshCircle'), $('#kpiFreshVal'), ov.student.mistake_freshness_pct);
+    setPct($('#kpiLitVal'), ov.student.knowledge_lit_pct);
+    setPct($('#kpiFreshVal'), ov.student.mistake_freshness_pct);
 
     const m = ov.subjects.math;
     if (m) {
       $('#mathPublisher').textContent = m.publisher;
-      $('#mathCurrentTitle').textContent = `${m.current.book_title} · ${m.current.chapter_no} ${m.current.chapter_title}`;
-      $('#mathCurrentSub').textContent = `学到 ${m.current.section_code} ${m.current.section_title} · 本章掌握 ${m.current.chapter_mastery}%`;
+      const mBook = m.current.book_title || '';
+      $('#mathCurrentTitle').textContent = mBook ? `${mBook} · ${m.current.chapter_no} ${m.current.chapter_title}` : `${m.current.chapter_no} ${m.current.chapter_title}`;
+      $('#mathCurrentSub').textContent = '';
       $('#mathProgBar').style.width = `${m.stats.progress_pct}%`;
       $('#mathProgPct').textContent = `${m.stats.progress_pct}%`;
-      $('#mathLitCount').textContent = `${m.stats.lit_nodes} / ${m.stats.total_nodes} 节已点亮`;
+      $('#mathLitCount').textContent = `${m.stats.lit_nodes} / ${m.stats.total_nodes}`;
     }
 
     const en = ov.subjects.en;
     if (en) {
       $('#enPublisher').textContent = en.publisher;
-      $('#enCurrentTitle').textContent = `${en.current.book_title} · ${en.current.unit_code}`;
-      $('#enCurrentSub').textContent = `${en.current.unit_title} · 被动语态`;
+      const enBook = en.current.display_book_title || en.current.book_title;
+      $('#enCurrentTitle').textContent = `${enBook} · ${en.current.unit_code}`;
+      $('#enCurrentSub').textContent = '';
       $('#enProgBar').style.width = `${en.stats.progress_pct}%`;
       $('#enProgPct').textContent = `${en.stats.progress_pct}%`;
-      $('#enLitCount').textContent = `${en.stats.lit_nodes} / ${en.stats.total_nodes} 单元 · 词汇 ${formatNum(en.stats.vocab_learned)} / ${formatNum(en.stats.vocab_total)}`;
+      $('#enLitCount').textContent = `${en.stats.lit_nodes} / ${en.stats.total_nodes}`;
     }
 
     const pill = $('#lampPill');
-    pill.hidden = state.pillDismissed || state.route !== 'overview';
+    if (pill) pill.hidden = true;
   }
 
   /* ---------- 知识图谱索引构建 ---------- */
@@ -674,32 +755,25 @@ export function createHomeAndGraph(app) {
     const isMath = g.subject === 'math';
     const cur = g.current;
     const curKey = isMath ? cur.section_code : cur.unit_id;
-    const curLabel = isMath
-      ? `正在学：${cur.section_code} ${cur.section_title}`
-      : `正在学：${cur.book_title} ${cur.unit_code}`;
+    // 册次已在旁边选中，这里只写当前小节
+    const curLabel = isMath ? `${cur.section_code} ${cur.section_title}` : cur.unit_code;
     const chip = $('#kgAnchorChip');
     if (chip) {
-      chip.innerHTML = `<i class="anc-dot"></i><span>${esc(curLabel)}</span><button type="button" class="anc-jump" data-jump-current="${esc(curKey)}">定位</button>`;
+      chip.innerHTML = `<i class="anc-dot"></i><button type="button" class="anc-jump" data-jump-current="${esc(curKey)}">${esc(curLabel)}</button>`;
     }
+
+    $$('[data-kg-term]').forEach((btn) => {
+      btn.setAttribute('aria-selected', String(btn.dataset.kgTerm === state.kgTerm));
+    });
 
     const retBtn = $('#kgReturnHw');
     if (retBtn) {
       if (state.returnQuestion) {
         retBtn.hidden = false;
-        retBtn.textContent = `← 返回批改第 ${state.returnQuestion.no || ''} 题`;
+        retBtn.textContent = `← 回到第 ${state.returnQuestion.no || ''} 题`;
       } else {
         retBtn.hidden = true;
       }
-    }
-
-    if (g.books?.length) {
-      const allBtn = `<button type="button" role="tab" data-book-id="all" aria-selected="${state.kgBook === 'all'}">全部 <small class="num">${g.stats.lit_nodes}/${g.stats.total_nodes}</small></button>`;
-      const tabs = g.books.map((b) => {
-        const lit = isMath ? b.lit_sections : b.lit_units;
-        const tot = isMath ? b.total_sections : b.total_units;
-        return `<button type="button" role="tab" data-book-id="${esc(b.book_id)}" aria-selected="${state.kgBook === b.book_id}">${esc(b.title)} <small class="num">${lit}/${tot}</small></button>`;
-      }).join('');
-      $('#kgBookTabs').innerHTML = allBtn + tabs;
     }
   }
 
@@ -763,11 +837,6 @@ export function createHomeAndGraph(app) {
               : 'net-edge';
       const marker = isPrereq ? 'url(#arrGreen)' : isNext ? 'url(#arrGold)' : 'url(#arrInk)';
       edgePaths += `<path class="${cls}" d="M ${x1} ${y1} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2} ${y2}" marker-end="${marker}"/>`;
-      if ((isPrereq || isNext) && e.rel) {
-        const lx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
-        const ly = 0.25 * y1 + 0.5 * my + 0.25 * y2;
-        edgePaths += `<g class="net-edge-lbl"><rect x="${(lx - 38).toFixed(1)}" y="${(ly - 9).toFixed(1)}" width="76" height="18" rx="2"/><text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}">${esc(e.rel)}</text></g>`;
-      }
     }
 
     // 2. 若展开了某个大节点，绘制它到各卫星小节的辐射连线与卫星卡片
@@ -795,30 +864,27 @@ export function createHomeAndGraph(app) {
         inlineKeyPointsHTML = `
           <div class="net-float-card">
             <div class="nfc-head">
-              <div>
-                <span class="nfc-path">${esc(expNode.title)} › 小节细化知识点</span>
-                <h4>${esc(activeSec.code)} ${esc(activeSec.title)}</h4>
-              </div>
+              <h4>${esc(activeSec.code)} ${esc(activeSec.title)}</h4>
               <div class="nfc-acts">
-                <button type="button" class="mini" data-open-inspector="${esc(activeSec.key)}">完整公式与关联 ▸</button>
-                <button type="button" class="mini" data-collapse-macro="1" title="收起小节卫星环">收起 ×</button>
+                <button type="button" class="mini" data-open-inspector="${esc(activeSec.key)}">详情</button>
+                <button type="button" class="mini" data-collapse-macro="1" aria-label="收起">×</button>
               </div>
             </div>
             <ul class="nfc-kps">
               ${kps.map((p) => `<li>${esc(p)}</li>`).join('')}
             </ul>
             <div class="nfc-foot">
-              <span class="muted num">当前掌握度 ${activeSec.mastery}%</span>
+              <span class="muted num">${activeSec.mastery}%</span>
               <div class="nfc-btns">
-                <button type="button" class="mini" data-route-go="mistakes">练习相关错题</button>
-                <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">去台灯批改作业 →</button>
+                <button type="button" class="mini" data-route-go="mistakes">错题</button>
+                <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">批改作业</button>
               </div>
             </div>
           </div>`;
       }
     }
 
-    // 3. 大节点渲染（带进度环、标题、小节数）
+    // 3. 大节点渲染
     const macroHTML = nodes.map((mn) => {
       const [nx, ny] = mn.pos;
       const hit = macroMatchesQuery(mn, q);
@@ -833,39 +899,33 @@ export function createHomeAndGraph(app) {
             <circle class="nm-r-bg" cx="24" cy="24" r="${r}"/>
             <circle class="nm-r-fg" cx="24" cy="24" r="${r}" stroke-dasharray="${C}" stroke-dashoffset="${off}"/>
           </svg>
-          <span class="nm-pct num">${mn.mastery ? mn.mastery + '%' : '待学'}</span>
+          <span class="nm-pct num">${mn.mastery ? mn.mastery + '%' : '—'}</span>
         </span>
-        <span class="nm-body">
-          <strong class="nm-title">${esc(mn.short_title || mn.title)}</strong>
-          <small class="nm-meta">${mn.total_count} 小节 · ${isExp ? '已展开' : '点开细分'}</small>
-        </span>
+        <strong class="nm-title">${esc(mn.short_title || mn.title)}</strong>
       </button>`;
     }).join('');
 
     const { x, y, scale } = state.netTransform;
     kgCanvas.innerHTML = `
       <div class="kg-net-shell">
-        <div class="kg-style-caption">
-          <span><strong>样式一 · 星网拓扑</strong>：全局展示大节点网状依赖；点击任一大节点围绕其放射展开下辖小节与细化知识点</span>
-          <div class="kg-zoom-bar">
-            ${expNode ? `<button type="button" class="mini" data-collapse-macro="1">返回全景大网</button>` : ''}
-            <button type="button" class="mini" data-net-zoom="out" title="缩小">−</button>
-            <button type="button" class="mini" data-net-zoom="reset" title="复位视野">100%</button>
-            <button type="button" class="mini" data-net-zoom="in" title="放大">+</button>
-          </div>
-        </div>
         <div class="kg-net-viewport" id="kgNetViewport">
+          <div class="kg-zoom-float">
+            ${expNode ? `<button type="button" class="mini" data-collapse-macro="1">全网</button>` : ''}
+            <button type="button" class="mini" data-net-zoom="out">−</button>
+            <button type="button" class="mini" data-net-zoom="reset">100%</button>
+            <button type="button" class="mini" data-net-zoom="in">+</button>
+          </div>
           <div class="kg-net-plane" id="kgNetPlane" style="transform:translate(${x}px,${y}px) scale(${scale})">
             <svg class="kg-net-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <marker id="arrInk" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#9E9C94"/>
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#B9BEC4"/>
                 </marker>
                 <marker id="arrGreen" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#2B9353"/>
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#4A6F5B"/>
                 </marker>
                 <marker id="arrGold" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#C69214"/>
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#C4A772"/>
                 </marker>
               </defs>
               ${edgePaths}
@@ -931,7 +991,6 @@ export function createHomeAndGraph(app) {
       return `<div class="lane-row">
         <div class="lane-meta">
           <strong>${esc(ln.title)}</strong>
-          <small>${esc(ln.sub)}</small>
         </div>
         <div class="lane-track">
           ${laneNodes.map((mn) => {
@@ -940,11 +999,9 @@ export function createHomeAndGraph(app) {
             const dim = (q && !hit) || (!q && expId && !connected.has(mn.macro_id));
             return `<button type="button" class="lane-node st-${esc(mn.status)}${isExp ? ' expanded' : ''}${dim ? ' dimmed' : ''}" data-macro-id="${esc(mn.macro_id)}" style="--stage:${mn.stage}">
               <div class="ln-top">
-                <span class="ln-dot"></span>
-                <span class="ln-cnt num">${mn.lit_count}/${mn.total_count} 节</span>
-                <span class="ln-pct num">${mn.mastery ? mn.mastery + '%' : STATUS_LABEL[mn.status]}</span>
+                <strong class="ln-title">${esc(mn.short_title || mn.title)}</strong>
+                <span class="ln-pct num">${mn.mastery ? mn.mastery + '%' : '—'}</span>
               </div>
-              <strong class="ln-title">${esc(mn.title)}</strong>
               <span class="ln-bar"><i style="width:${mn.mastery || 0}%"></i></span>
             </button>`;
           }).join('')}
@@ -961,13 +1018,10 @@ export function createHomeAndGraph(app) {
 
       drawerHTML = `<section class="lane-expand-drawer">
         <header class="led-head">
-          <div>
-            <span class="led-eyebrow">${esc(expNode.domain)} · 大节点拆解（共 ${children.length} 个小节）</span>
-            <h3>${esc(expNode.title)} <small class="muted">${esc(expNode.summary || '')}</small></h3>
-          </div>
+          <h3>${esc(expNode.title)}</h3>
           <div class="led-rels">
-            ${prereqNames.map((p) => `<button type="button" class="mini" data-macro-id="${esc(p.macro_id)}">← 前置：${esc(p.short_title)}</button>`).join('')}
-            ${nextNames.map((n) => `<button type="button" class="mini" data-macro-id="${esc(n.macro_id)}">后续：${esc(n.short_title)} →</button>`).join('')}
+            ${prereqNames.map((p) => `<button type="button" class="mini" data-macro-id="${esc(p.macro_id)}">← ${esc(p.short_title)}</button>`).join('')}
+            ${nextNames.map((n) => `<button type="button" class="mini" data-macro-id="${esc(n.macro_id)}">${esc(n.short_title)} →</button>`).join('')}
           </div>
         </header>
         <div class="led-body">
@@ -977,25 +1031,22 @@ export function createHomeAndGraph(app) {
               return `<button type="button" class="led-sec-btn st-${esc(ch.status)}${sel ? ' selected' : ''}" data-sat-key="${esc(ch.key)}">
                 <span class="led-sec-code num">${esc(ch.code)}</span>
                 <span class="led-sec-title">${esc(ch.title)}</span>
-                <strong class="led-sec-pct num">${ch.mastery ? ch.mastery + '%' : STATUS_LABEL[ch.status]}</strong>
+                <strong class="led-sec-pct num">${ch.mastery ? ch.mastery + '%' : '—'}</strong>
               </button>`;
             }).join('')}
           </div>
           ${activeSec ? `<div class="led-detail">
             <div class="led-d-head">
-              <div>
-                <span class="led-d-tag">${esc(STATUS_LABEL[activeSec.status] || activeSec.status)} · 掌握度 ${activeSec.mastery}%</span>
-                <h4>${esc(activeSec.code)} ${esc(activeSec.title)}</h4>
-              </div>
+              <h4>${esc(activeSec.code)} ${esc(activeSec.title)}</h4>
               <div class="led-d-acts">
-                <button type="button" class="mini" data-open-inspector="${esc(activeSec.key)}">侧栏完整卡片</button>
-                <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">去批改配套作业 →</button>
+                <button type="button" class="mini" data-open-inspector="${esc(activeSec.key)}">详情</button>
+                <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">批改作业</button>
               </div>
             </div>
-            <div class="led-kps-grid">
+            <div class="led-kps-list">
               ${(activeSec.key_points || []).map((kp, i) => `
-                <div class="led-kp-card">
-                  <span class="kp-idx num">0${i + 1}</span>
+                <div class="led-kp-row">
+                  <span class="kp-idx num">${i + 1}</span>
                   <p>${esc(kp)}</p>
                 </div>
               `).join('')}
@@ -1009,10 +1060,6 @@ export function createHomeAndGraph(app) {
 
     kgCanvas.innerHTML = `
       <div class="kg-lane-shell">
-        <div class="kg-style-caption">
-          <span><strong>样式二 · 脉络泳道</strong>：按知识领域横向排布初中全学段网状依赖，点选任意大节点在下方原地展开小节与细化考点</span>
-          <span class="kg-inline-legend"><span><i class="edge-swatch pre"></i>前置根基</span><span><i class="edge-swatch nxt"></i>进阶流向</span></span>
-        </div>
         <div class="lane-board" id="kgLaneBoard">
           <svg class="lane-edges-svg" id="kgLaneEdgesSvg" aria-hidden="true"></svg>
           ${lanesHTML}
@@ -1058,6 +1105,7 @@ export function createHomeAndGraph(app) {
     const mg = g.macro_graph || FALLBACK_GRAPHS[g.subject].macro_graph;
     const nodes = mg.nodes || [];
     const edges = mg.edges || [];
+    const q = state.kgQuery.trim();
     const focusId = state.expandedMacroId || mg.current_macro_id || nodes[0]?.macro_id;
     const focusNode = nodes.find((n) => n.macro_id === focusId) || nodes[0];
     if (!focusNode) return;
@@ -1076,93 +1124,82 @@ export function createHomeAndGraph(app) {
     const activeSec = children.find((c) => c.key === state.selectedNodeKey) || children[0];
     const kps = activeSec?.key_points || [];
 
-    // 顶部迷你全局网状导航条：随时看到全部大节点并一键切换脑图中心
     const stripHTML = `<div class="radial-mesh-strip">
-      <span class="rms-lbl">全局知识网大节点：</span>
       <div class="rms-chips">
-        ${nodes.map((mn) => `<button type="button" class="rms-chip st-${esc(mn.status)}${mn.macro_id === focusId ? ' active' : ''}" data-macro-id="${esc(mn.macro_id)}">${esc(mn.short_title || mn.title)}</button>`).join('')}
+        ${nodes.map((mn) => `<button type="button" class="rms-chip st-${esc(mn.status)}${mn.macro_id === focusId ? ' active' : ''}${macroMatchesQuery(mn, q) ? '' : ' dimmed'}" data-macro-id="${esc(mn.macro_id)}">${esc(mn.short_title || mn.title)}</button>`).join('')}
       </div>
     </div>`;
 
     kgCanvas.innerHTML = `
       <div class="kg-radial-shell">
-        <div class="kg-style-caption">
-          <span><strong>样式三 · 聚焦脑图</strong>：以当前大节点为圆心，左侧溯源前置基础，右侧逐级生长“二级小节 → 三级细化知识点”树</span>
-        </div>
         ${stripHTML}
         <div class="radial-mindmap" id="kgRadialStage">
           <svg class="radial-svg" id="kgRadialSvg" aria-hidden="true"></svg>
 
-          <!-- 第 1 列：前置基础大节点 + 后续延伸大节点 -->
           <div class="rm-col rm-col-rels">
             <div class="rm-group">
-              <div class="rm-col-lbl">← 前置基础大节点</div>
-              ${prereqNodes.length ? prereqNodes.map(({ node, rel }) => `
+              ${prereqNodes.length ? prereqNodes.map(({ node }) => `
                 <button type="button" class="rm-rel-card prereq st-${esc(node.status)}" data-macro-id="${esc(node.macro_id)}" data-rm-prereq="${esc(node.macro_id)}">
-                  <small>${esc(rel || '前置支撑')}</small>
                   <strong>${esc(node.title)}</strong>
-                  <span class="num">${node.mastery}% · 点击切换中心</span>
+                  <span class="num">${node.mastery}%</span>
                 </button>
-              `).join('') : '<div class="rm-empty">起始根基模块</div>'}
+              `).join('') : ''}
             </div>
             <div class="rm-group">
-              <div class="rm-col-lbl">后续进阶大节点 →</div>
-              ${nextNodes.length ? nextNodes.map(({ node, rel }) => `
+              ${nextNodes.length ? nextNodes.map(({ node }) => `
                 <button type="button" class="rm-rel-card next st-${esc(node.status)}" data-macro-id="${esc(node.macro_id)}" data-rm-next="${esc(node.macro_id)}">
-                  <small>${esc(rel || '后续拓展')}</small>
                   <strong>${esc(node.title)}</strong>
-                  <span class="num">${node.mastery ? node.mastery + '%' : '待解锁'} · 点击漫游</span>
+                  <span class="num">${node.mastery ? node.mastery + '%' : '—'}</span>
                 </button>
-              `).join('') : '<div class="rm-empty">学段压轴综合模块</div>'}
+              `).join('') : ''}
             </div>
           </div>
 
-          <!-- 第 2 列：当前聚焦的核心大节点主核 -->
           <div class="rm-col rm-col-hub">
             <div class="rm-hub-card st-${esc(focusNode.status)}" id="rmHubCard">
-              <span class="rm-hub-domain">${esc(focusNode.domain)}</span>
               <h3>${esc(focusNode.title)}</h3>
-              <p>${esc(focusNode.summary || '')}</p>
               <div class="rm-hub-meter">
-                <div class="rm-hm-row"><span>点亮 ${focusNode.lit_count}/${focusNode.total_count} 小节</span><strong class="num">${focusNode.mastery}%</strong></div>
+                <div class="rm-hm-row"><span class="num">${focusNode.lit_count}/${focusNode.total_count}</span><strong class="num">${focusNode.mastery}%</strong></div>
                 <div class="rm-hm-bar"><i style="width:${focusNode.mastery}%"></i></div>
               </div>
             </div>
           </div>
 
-          <!-- 第 3 列：拆解出的二级小节分支 -->
           <div class="rm-col rm-col-secs">
-            <div class="rm-col-lbl">二级小节（点击切换细化分支）</div>
             ${children.map((ch) => {
               const sel = activeSec && activeSec.key === ch.key;
               return `<button type="button" class="rm-sec-node st-${esc(ch.status)}${sel ? ' selected' : ''}" data-sat-key="${esc(ch.key)}" data-rm-sec="${esc(ch.key)}">
                 <span class="rms-code num">${esc(ch.code)}</span>
                 <strong class="rms-title">${esc(ch.title)}</strong>
-                <span class="rms-pct num">${ch.mastery ? ch.mastery + '%' : STATUS_LABEL[ch.status]}</span>
+                <span class="rms-pct num">${ch.mastery ? ch.mastery + '%' : '—'}</span>
               </button>`;
             }).join('')}
           </div>
 
-          <!-- 第 4 列：当前选中小节生长出的三级细化知识点叶子 -->
           <div class="rm-col rm-col-leaves">
-            <div class="rm-col-lbl">三级细化知识点 · ${esc(activeSec?.code || '')}</div>
             ${kps.map((kp, idx) => `
-              <div class="rm-leaf-card" data-rm-leaf="${idx}">
+              <div class="rm-leaf-row" data-rm-leaf="${idx}">
                 <span class="rm-leaf-no num">${idx + 1}</span>
                 <span class="rm-leaf-txt">${esc(kp)}</span>
               </div>
             `).join('')}
             ${(activeSec?.formulas || []).map((f) => `<div class="rm-leaf-formula" data-rm-leaf="f">${tex(f, false)}</div>`).join('')}
             <div class="rm-leaf-actions">
-              <button type="button" class="mini" data-route-go="mistakes">错题快刷</button>
-              ${g.subject === 'en' ? '<button type="button" class="mini" data-route-go="vocab">单元词汇闯关</button>' : ''}
-              <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">去批改本节作业 →</button>
+              <button type="button" class="mini" data-route-go="mistakes">错题</button>
+              ${g.subject === 'en' ? '<button type="button" class="mini" data-route-go="vocab">单词</button>' : ''}
+              <button type="button" class="mini on" data-route-go="workbench" data-wb-tab="hw">批改作业</button>
             </div>
           </div>
         </div>
       </div>`;
 
-    requestAnimationFrame(() => drawRadialMindmapLines());
+    requestAnimationFrame(() => {
+      drawRadialMindmapLines();
+      // 窄屏章节条横向滚动，保证当前章可见
+      const chip = kgCanvas.querySelector?.('.rms-chip.active');
+      const strip = chip?.parentElement;
+      if (strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = chip.offsetLeft - strip.clientWidth / 3;
+    });
   }
 
   function drawRadialMindmapLines() {
@@ -1217,8 +1254,11 @@ export function createHomeAndGraph(app) {
   /* ---------- 辅助：教材全章目录表 ---------- */
   function renderSyllabusCanvas(g, nmap) {
     const isMath = g.subject === 'math';
-    const books = state.kgBook === 'all' ? (g.books || []) : (g.books || []).filter((b) => b.book_id === state.kgBook);
     const q = state.kgQuery.trim().toLowerCase();
+    // 目录跟随当前册次；搜索时查全部册次
+    const term = TERM_OPTIONS.find((t) => t.id === state.kgTerm);
+    const termBook = isMath ? term?.mathBookId : term?.enBookId;
+    const books = (g.books || []).filter((b) => q || b.book_id === termBook);
 
     const html = books.map((b) => {
       if (isMath) {
@@ -1232,7 +1272,7 @@ export function createHomeAndGraph(app) {
             </button>
           `)
         ).join('');
-        return `<div class="kgs-card"><div class="kgs-head"><h3>${esc(b.title)}</h3><span class="muted num">已点亮 ${b.lit_sections}/${b.total_sections}</span></div><div class="kgs-rows">${rows || '<p class="muted" style="padding:12px 16px">无匹配小节</p>'}</div></div>`;
+        return `<div class="kgs-card"><div class="kgs-head"><h3>${esc(b.title)}</h3><span class="muted num">已点亮 ${b.lit_sections}/${b.total_sections}</span></div><div class="kgs-rows">${rows}</div></div>`;
       }
       const rows = (b.units || []).filter((u) => !q || u.code.toLowerCase().includes(q) || u.title.toLowerCase().includes(q) || (u.grammar_focus || '').toLowerCase().includes(q)).map((u) => `
         <button type="button" class="kgs-row${state.selectedNodeKey === u.unit_id ? ' selected' : ''}" data-open-inspector="${esc(u.unit_id)}">
@@ -1242,10 +1282,10 @@ export function createHomeAndGraph(app) {
           <span class="num">${u.mastery ? u.mastery + '%' : STATUS_LABEL[u.status]}</span>
         </button>
       `).join('');
-      return `<div class="kgs-card"><div class="kgs-head"><h3>${esc(b.title)}</h3><span class="muted num">已点亮 ${b.lit_units}/${b.total_units}</span></div><div class="kgs-rows">${rows || '<p class="muted" style="padding:12px 16px">无匹配单元</p>'}</div></div>`;
+      return `<div class="kgs-card"><div class="kgs-head"><h3>${esc(b.title)}</h3><span class="muted num">已点亮 ${b.lit_units}/${b.total_units}</span></div><div class="kgs-rows">${rows}</div></div>`;
     }).join('');
 
-    kgCanvas.innerHTML = `<div class="kg-syllabus-table">${html || '<p class="empty">切换至网状图谱查看知识结构</p>'}</div>`;
+    kgCanvas.innerHTML = `<div class="kg-syllabus-table">${html || '<p class="empty">没有找到相关知识点</p>'}</div>`;
     void nmap;
   }
 
@@ -1259,7 +1299,7 @@ export function createHomeAndGraph(app) {
     const isMath = g.subject === 'math';
     const node = nmap.get(state.selectedNodeKey) || [...nmap.values()][0];
     if (!node) {
-      kgInspector.innerHTML = '<p class="muted">点选任意小节查看细化考点。</p>';
+      kgInspector.innerHTML = '';
       return;
     }
 
@@ -1273,10 +1313,10 @@ export function createHomeAndGraph(app) {
 
     if (isMath) {
       const formulasHTML = (node.formulas || []).length
-        ? `<div class="kgi-sec"><h4>核心公式与定理</h4>${node.formulas.map((f) => `<div class="kgi-formula">${tex(f, false)}</div>`).join('')}</div>`
+        ? `<div class="kgi-sec"><h4>公式</h4>${node.formulas.map((f) => `<div class="kgi-formula">${tex(f, false)}</div>`).join('')}</div>`
         : '';
       const practiceHTML = node.session_practice
-        ? `<div class="kgi-sec"><h4>本场作业联动记录</h4><p class="muted">关联 ${node.session_practice.total} 题 · 答对 ${node.session_practice.right} 题 · 错 ${node.session_practice.wrong} 题</p></div>`
+        ? `<div class="kgi-sec"><h4>今晚作业</h4><p class="muted">${node.session_practice.total} 题 · 答对 ${node.session_practice.right} 题 · 错 ${node.session_practice.wrong} 题</p></div>`
         : '';
 
       kgInspector.innerHTML = `
@@ -1288,12 +1328,12 @@ export function createHomeAndGraph(app) {
         <p class="kgi-sub">${esc(node.chapter?.title || '')} · ${esc(node.exam_weight || '核心考点')}</p>
 
         <div class="kgi-meter">
-          <div class="kgi-meter-row"><span>当前掌握度</span><strong class="num">${node.mastery}%</strong></div>
+          <div class="kgi-meter-row"><span>掌握度</span><strong class="num">${node.mastery}%</strong></div>
           <div class="kgi-meter-bar"><i style="width:${node.mastery}%"></i></div>
         </div>
 
         <div class="kgi-sec">
-          <h4>细化知识点清单</h4>
+          <h4>知识点</h4>
           <ul class="kgi-list">${(node.key_points || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
         </div>
 
@@ -1301,7 +1341,7 @@ export function createHomeAndGraph(app) {
         ${practiceHTML}
 
         ${(prereqNodes.length || nextNodes.length) ? `<div class="kgi-sec">
-          <h4>前后置小节跳转</h4>
+          <h4>相关小节</h4>
           <div class="kgi-rel-btns">
             ${prereqNodes.map((p) => `<button type="button" class="kgi-rel-btn" data-open-inspector="${esc(p.key)}">← ${esc(p.code)} ${esc(p.title)}</button>`).join('')}
             ${nextNodes.map((n) => `<button type="button" class="kgi-rel-btn" data-open-inspector="${esc(n.key)}">${esc(n.code)} ${esc(n.title)} →</button>`).join('')}
@@ -1309,8 +1349,8 @@ export function createHomeAndGraph(app) {
         </div>` : ''}
 
         <div class="kgi-actions">
-          ${state.returnQuestion ? `<button type="button" class="kgi-cta secondary" data-return-hw="1">← 回到第 ${esc(state.returnQuestion.no)} 题举一反三练习</button>` : ''}
-          <button type="button" class="kgi-cta" data-route-go="workbench" data-wb-tab="hw">去台灯批改本节配套作业 →</button>
+          ${state.returnQuestion ? `<button type="button" class="kgi-cta secondary" data-return-hw="1">← 回到第 ${esc(state.returnQuestion.no)} 题</button>` : ''}
+          <button type="button" class="kgi-cta" data-route-go="workbench" data-wb-tab="hw">批改本节作业</button>
         </div>
       `;
       return;
@@ -1325,20 +1365,20 @@ export function createHomeAndGraph(app) {
       <p class="kgi-sub">${esc(node.cn_title || '')} · ${esc(node.grammar_focus || node.title || '')}</p>
 
       <div class="kgi-meter">
-        <div class="kgi-meter-row"><span>单元综合掌握度</span><strong class="num">${node.mastery}%</strong></div>
+        <div class="kgi-meter-row"><span>掌握度</span><strong class="num">${node.mastery}%</strong></div>
         <div class="kgi-meter-bar"><i style="width:${node.mastery}%"></i></div>
       </div>
 
       <div class="kgi-sec">
-        <h4>细化语法考点</h4>
+        <h4>语法</h4>
         <ul class="kgi-list">${(node.grammar_points || node.key_points || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
       </div>
 
-      ${(node.key_vocab || []).length ? `<div class="kgi-sec"><h4>核心词汇</h4><div class="kgi-vocab-chips">${node.key_vocab.map((w) => `<span class="kgi-vocab">${esc(w)}</span>`).join('')}</div></div>` : ''}
+      ${(node.key_vocab || []).length ? `<div class="kgi-sec"><h4>词汇</h4><div class="kgi-vocab-chips">${node.key_vocab.map((w) => `<span class="kgi-vocab">${esc(w)}</span>`).join('')}</div></div>` : ''}
 
       <div class="kgi-actions">
-        <button type="button" class="kgi-cta secondary" data-route-go="vocab">去背诵本单元核心词汇</button>
-        <button type="button" class="kgi-cta" data-route-go="workbench" data-wb-tab="hw">去台灯批改本单元作业 →</button>
+        <button type="button" class="kgi-cta secondary" data-route-go="vocab">背诵本单元单词</button>
+        <button type="button" class="kgi-cta" data-route-go="workbench" data-wb-tab="hw">批改本单元作业</button>
       </div>
     `;
   }
@@ -1384,16 +1424,34 @@ export function createHomeAndGraph(app) {
     }
   }
 
+  async function setTerm(termId) {
+    if (!VALID_TERMS.has(termId)) return;
+    state.kgTerm = termId;
+    store.set('aixb-kg-term', termId);
+    state.graphs.math = null;
+    state.graphs.en = null;
+    loadOverview();
+    if (state.route === 'math' || state.route === 'en') {
+      await ensureGraph(state.kgSubj, true);
+      const g = state.graphs[state.kgSubj];
+      const mg = g?.macro_graph;
+      state.expandedMacroId = mg?.current_macro_id || mg?.nodes?.[0]?.macro_id || null;
+      state.selectedNodeKey = state.kgSubj === 'math' ? g?.current?.section_code : g?.current?.unit_id;
+      state.netTransform = { x: 0, y: 0, scale: 1 };
+      renderGraphView();
+    }
+  }
+
   /* ---------- 单词背诵 / 笔记检查 / 错题复习二级页 ---------- */
   function renderFeatureView() {
     if (state.route === 'vocab') {
-      $('#vfTitle').textContent = '单词背诵 · 语音跟读与抽背闯关';
+      $('#vfTitle').textContent = '单词背诵';
       app.renderVocab?.();
     } else if (state.route === 'mistakes') {
-      $('#vfTitle').textContent = '错题复习 · 遗忘曲线无纸化快刷';
+      $('#vfTitle').textContent = '错题复习';
       app.renderMistakes?.();
     } else {
-      $('#vfTitle').textContent = '笔记检查 · 自动抓拍与结构诊断';
+      $('#vfTitle').textContent = '笔记检查';
       app.renderNotes?.();
     }
   }
@@ -1401,7 +1459,7 @@ export function createHomeAndGraph(app) {
   /* ---------- 事件绑定 ---------- */
   document.addEventListener('click', (e) => {
     // 点击空白处自动收起已打开的二级下拉菜单
-    $$('details.wb-drop[open], details.kg-more-menu[open], details.ov-kpi-menu[open], details.rail-ops-menu[open]').forEach((d) => {
+    $$('details.wb-drop[open]').forEach((d) => {
       if (!d.contains(e.target)) d.open = false;
     });
 
@@ -1422,6 +1480,11 @@ export function createHomeAndGraph(app) {
       navigate(subjBtn.dataset.kgSubj);
       return;
     }
+    const termBtn = e.target.closest?.('[data-kg-term]');
+    if (termBtn) {
+      setTerm(termBtn.dataset.kgTerm);
+      return;
+    }
     const styleBtn = e.target.closest?.('[data-kg-style]');
     if (styleBtn) {
       setStyle(styleBtn.dataset.kgStyle);
@@ -1430,17 +1493,6 @@ export function createHomeAndGraph(app) {
     const modeBtn = e.target.closest?.('[data-kg-mode]');
     if (modeBtn) {
       state.kgMode = modeBtn.dataset.kgMode;
-      const menu = $('#kgMoreMenu');
-      if (menu) menu.open = false;
-      renderGraphView();
-      return;
-    }
-    const bookBtn = e.target.closest?.('[data-book-id]');
-    if (bookBtn) {
-      state.kgBook = bookBtn.dataset.bookId;
-      state.kgMode = 'syllabus';
-      const menu = $('#kgMoreMenu');
-      if (menu) menu.open = false;
       renderGraphView();
       return;
     }
@@ -1532,10 +1584,45 @@ export function createHomeAndGraph(app) {
     const cur = S.d.companion || defaultCompanion();
     updateCompanionConfig({ enabled: cur.enabled === false });
   });
+
+  const postureCamBtn = $('#railPostureCamBtn');
+  const postureCalibBtn = $('#companionCalibBtn');
+  const postureCompanion = createPostureCompanion({
+    videoEl: $('#railPosturePreview'),
+    isPaused: () => S.d.companion?.enabled === false,
+    deskCamera: () => app.usbCam?.state?.() || {},
+    onState: ({ running, calibrating, calibrated }) => {
+      if (postureCamBtn) {
+        postureCamBtn.textContent = running ? '坐姿中' : '坐姿';
+        postureCamBtn.classList.toggle('active', running);
+        postureCamBtn.setAttribute('aria-pressed', String(running));
+      }
+      if (postureCalibBtn) {
+        postureCalibBtn.hidden = !running;
+        postureCalibBtn.disabled = calibrating;
+        postureCalibBtn.textContent = calibrating ? '校准中' : (calibrated ? '重校准' : '校准');
+      }
+    },
+    onError: (msg) => app.toast?.(msg, 'alert'),
+  });
+  // 打开网站自动识别坐姿；用户手动关闭后，本次访问不再自动开启。
+  let postureWanted = true;
+  function autoStartPosture() {
+    if (postureWanted && S.d.companion?.enabled !== false) postureCompanion.start({ auto: true });
+  }
+  postureCamBtn?.addEventListener('click', async () => {
+    app.unlockAudio?.();
+    postureWanted = !postureCompanion.isRunning();
+    const started = await postureCompanion.toggle();
+    if (started) app.toast?.('已开启前置摄像头坐姿监测');
+  });
+  postureCalibBtn?.addEventListener('click', () => {
+    if (postureCompanion.calibrate()) app.toast?.('请端坐保持 1.5 秒完成校准');
+  });
   let clearingQuestions = false;
   $$('[data-clear-questions]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (clearingQuestions) return;
+      if (clearingQuestions || !confirmTap(btn, '确认清空？')) return;
       clearingQuestions = true;
       $$('[data-clear-questions]').forEach((b) => { b.disabled = true; });
       try {
@@ -1551,6 +1638,29 @@ export function createHomeAndGraph(app) {
     state.kgQuery = e.target.value || '';
     renderGraphView();
   });
+  // 回车直达第一个匹配的知识点
+  $('#kgSearch')?.addEventListener('keydown', (e) => {
+    const q = state.kgQuery.trim().toLowerCase();
+    if (e.key !== 'Enter' || e.isComposing || !q || state.kgMode !== 'map') return;
+    const nodes = state.graphs[state.kgSubj]?.macro_graph?.nodes || [];
+    const hit = nodes.find((n) => macroMatchesQuery(n, q));
+    if (!hit) { app.toast?.('没有找到相关知识点'); return; }
+    const sec = (hit.children || []).find((c) => [c.code, c.title, ...(c.key_points || []), ...(c.key_vocab || [])]
+      .some((t) => String(t || '').toLowerCase().includes(q)));
+    state.expandedMacroId = hit.macro_id;
+    state.selectedNodeKey = (sec || hit.children?.[0])?.key || null;
+    renderGraphView();
+  });
+
+  // Esc：先收起浮层与详情抽屉，再交给其他处理（如取消选题）
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const open = $$('details.wb-drop[open]');
+    if (open.length) open.forEach((d) => { d.open = false; });
+    else if (state.inspectorOpen && !viewGraph.hidden) { state.inspectorOpen = false; renderGraphView(); }
+    else return;
+    e.stopImmediatePropagation();
+  }, { capture: true });
 
   kgCanvasWrap?.addEventListener('scroll', () => {
     if (state.kgMode === 'map' && !viewGraph.hidden) {
@@ -1572,7 +1682,7 @@ export function createHomeAndGraph(app) {
     const h = (location.hash || '').replace(/^#/, '');
     const [head, sub] = h.split('/');
     if (head === 'math' || head === 'en') {
-      navigate(head, { style: ['net', 'lane', 'radial'].includes(sub) ? sub : undefined, fromPop: true });
+      navigate(head, { style: 'radial', fromPop: true });
     } else if (head === 'vocab' || head === 'notes' || head === 'mistakes') {
       navigate(head, { fromPop: true });
     } else if (head === 'workbench') {
@@ -1604,8 +1714,10 @@ export function createHomeAndGraph(app) {
     state,
     navigate,
     setStyle,
+    setTerm,
     init: applyInitialHash,
     tick: updateClockAndGreeting,
+    autoStartPosture,
     onSessionUpdated,
   };
 }

@@ -1,0 +1,125 @@
+/* 设计变量：全站唯一来源（主应用与坐姿页共用）。
+   白底、中性灰阶，彩色一律低饱和，只用于状态与当前项；圆角 3–6px。 */
+:root {
+  /* 底与字 */
+  --canvas: #FFFFFF;
+  --surface: #FFFFFF;
+  --pop: #FFFFFF;
+  --sunken: #F4F5F6;
+  --ink: #23272C;
+  --ink-2: #4A5058;
+  --ink-3: #646B74;
+  --ink-4: #B9BEC4;
+  --rule: #E7E9EB;
+
+  /* 学科与语义色 */
+  --math: #4A5D78;
+  --math-soft: #ECEFF3;
+  --en: #48695F;
+  --en-soft: #EBF0EE;
+  --brand: var(--math);
+  --brand-soft: var(--math-soft);
+  --on-brand: #FFFFFF;
+  --lamp: #C4A772;
+  --lamp-soft: #F5F1E8;
+  --lamp-ink: #7B6437;
+  --red: #A14F47;
+  --red-soft: #F6EEEC;
+  --green: #4A6F5B;
+  --green-soft: #EDF2EF;
+  --ink-red: #B4483E;
+  --shade: rgba(28, 31, 35, .78);
+
+  /* 字阶（根字号随屏宽放大，见 html） */
+  --t-xs: .86rem;
+  --t-sm: .95rem;
+  --t-md: 1.05rem;
+  --t-lg: 1.25rem;
+  --t-xl: 1.55rem;
+  --t-2xl: 2.1rem;
+  --t-3xl: 3rem;
+
+  /* 间距与圆角 */
+  --s-1: .4rem;
+  --s-2: .75rem;
+  --s-3: 1.15rem;
+  --s-4: 1.75rem;
+  --s-5: 2.6rem;
+  --r-ctl: 4px;
+  --r-card: 5px;
+  --r-cover: 6px;
+  --hit: 2.45rem;
+
+  --bar: 4px;
+  --lift: 0 .4rem 1.8rem rgba(28, 31, 35, .13);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+
+  --font: "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --latin: "Times New Roman", "Liberation Serif", Tinos, Georgia, serif;
+  --hand-zh: "Long Cang", "KaiTi", "STKaiti", "Kaiti SC", "AR PL UKai CN", cursive;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #17191C;
+    --surface: #17191C;
+    --pop: #30343A;
+    --sunken: #25282C;
+    --ink: #E8EAEC;
+    --ink-2: #C0C4C9;
+    --ink-3: #9AA0A7;
+    --ink-4: #5A6067;
+    --rule: #33373C;
+    --math: #A9B8CC;
+    --math-soft: #2B323C;
+    --en: #A3BFB5;
+    --en-soft: #28332F;
+    --on-brand: #17191C;
+    --lamp-soft: #38332A;
+    --lamp-ink: #D6BF92;
+    --red: #D99A92;
+    --red-soft: #3A2B29;
+    --green: #9DC0AB;
+    --green-soft: #27332C;
+    --lift: 0 .4rem 1.8rem rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+}
+
+html {
+  height: 100%;
+  font-size: clamp(17px, 12.5px + .44vw, 27px);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--t-md);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button, summary { cursor: pointer; }
+button[disabled] { cursor: default; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+p { margin: 0; }
+svg { flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: var(--r-ctl); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+  }
+}

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>坐姿检测 · AI学伴</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/posture.css" />
+  <link rel="stylesheet" href="/css/posture-glow.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="nav-link" href="/" aria-label="返回首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 10h-11M9 5.5 4.5 10 9 14.5"/></svg></a>
+        <h1>坐姿检测</h1>
+      </div>
+      <div class="topbar-actions">
+        <select id="cameraSelect" class="ctrl-select" aria-label="选择摄像头" hidden></select>
+        <button id="toggleCamBtn" class="btn-primary" type="button">开启摄像头</button>
+        <button id="calibrateBtn" class="btn-ghost" type="button" disabled>标准坐姿校准</button>
+        <button id="clearBaseBtn" class="btn-ghost" type="button" hidden>清除校准</button>
+        <button id="uploadBtn" class="btn-ghost" type="button">图片测试</button>
+        <input id="uploadInput" type="file" accept="image/*" hidden />
+        <button id="resetBtn" class="btn-ghost" type="button">重置</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-col">
+        <div id="stageBox" class="stage">
+          <video id="camVideo" autoplay playsinline muted></video>
+          <img id="stillImg" alt="" hidden />
+          <canvas id="overlayCanvas"></canvas>
+
+          <div id="emptyPrompt" class="stage-empty">
+            <button id="emptyStartBtn" class="btn-primary" type="button">开启前置摄像头</button>
+            <p id="errorText" class="stage-error" hidden></p>
+          </div>
+
+          <div id="statusBadge" class="stage-badge" data-state="idle" hidden>
+            <span class="badge-dot"></span>
+            <span id="badgeText">等待检测</span>
+          </div>
+
+          <div id="perfTag" class="stage-perf num" hidden>—</div>
+        </div>
+
+        <div class="stage-bar">
+          <label class="toggle-item">
+            <input id="skeletonToggle" type="checkbox" checked />
+            <span>骨架叠加</span>
+          </label>
+          <label class="toggle-item">
+            <input id="mirrorToggle" type="checkbox" checked />
+            <span>镜像画面</span>
+          </label>
+          <label class="toggle-item">
+            <input id="soundToggle" type="checkbox" checked />
+            <span>提醒音</span>
+          </label>
+          <label class="toggle-item fps-item">
+            <span>采样率</span>
+            <select id="fpsSelect" class="fps-select num" aria-label="采样率">
+              <option value="5">5 fps</option>
+              <option value="10">10 fps</option>
+              <option value="15">15 fps</option>
+              <option value="20" selected>20 fps</option>
+              <option value="30">30 fps</option>
+            </select>
+          </label>
+          <span id="engineTag" class="engine-tag num">—</span>
+        </div>
+      </section>
+
+      <aside class="panel-col">
+        <section class="block">
+          <div id="bigStatus" class="status-title" data-state="idle">未开始</div>
+          <div id="issueList" class="issue-row"></div>
+          <div id="calibBarWrap" class="calib-track" hidden>
+            <div id="calibBarFill" class="calib-fill"></div>
+          </div>
+          <div id="baselineRow" class="baseline-row num" hidden></div>
+        </section>
+
+        <section class="block">
+          <div class="metrics-grid">
+            <div class="metric" data-issue="head_down">
+              <span class="m-label">低头角度</span>
+              <span id="mPitch" class="m-val num">—</span>
+            </div>
+            <div class="metric" data-issue="too_close">
+              <span class="m-label">估算眼距</span>
+              <span id="mDist" class="m-val num">—</span>
+            </div>
+            <div class="metric" data-issue="head_tilt">
+              <span class="m-label">歪头角度</span>
+              <span id="mRoll" class="m-val num">—</span>
+            </div>
+            <div class="metric" data-issue="uneven_shoulders">
+              <span class="m-label">双肩倾角</span>
+              <span id="mShoulder" class="m-val num">—</span>
+            </div>
+            <div class="metric" data-issue="slouching">
+              <span class="m-label">头部前探</span>
+              <span id="mForwardZ" class="m-val num">—</span>
+            </div>
+            <div class="metric" data-issue="slouching">
+              <span class="m-label">颈肩纵比</span>
+              <span id="mNeck" class="m-val num">—</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="block stats-row">
+          <div class="stat">
+            <span class="m-label">端正</span>
+            <span id="statGood" class="s-val num">00:00</span>
+          </div>
+          <div class="stat">
+            <span class="m-label">不良</span>
+            <span id="statBad" class="s-val num">00:00</span>
+          </div>
+          <div class="stat">
+            <span class="m-label">提醒</span>
+            <span id="statAlerts" class="s-val num">0</span>
+          </div>
+        </section>
+
+        <section class="block">
+          <details class="tune-details">
+            <summary class="section-heading">阈值调节</summary>
+            <div class="tune-list">
+              <label class="tune-item">
+                <span>低头角度</span>
+                <input id="slPitch" type="range" min="10" max="35" step="1" value="18" />
+                <output id="valPitch" class="num">18°</output>
+              </label>
+              <label class="tune-item">
+                <span>眼距下限</span>
+                <input id="slDist" type="range" min="22" max="50" step="1" value="34" />
+                <output id="valDist" class="num">34 cm</output>
+              </label>
+              <label class="tune-item">
+                <span>歪头角度</span>
+                <input id="slRoll" type="range" min="6" max="25" step="1" value="12" />
+                <output id="valRoll" class="num">12°</output>
+              </label>
+              <label class="tune-item">
+                <span>双肩倾角</span>
+                <input id="slShoulder" type="range" min="4" max="20" step="0.5" value="8.5" />
+                <output id="valShoulder" class="num">8.5°</output>
+              </label>
+              <label class="tune-item">
+                <span>持续确认</span>
+                <input id="slHold" type="range" min="0.5" max="10" step="0.5" value="2" />
+                <output id="valHold" class="num">2.0 s</output>
+              </label>
+            </div>
+          </details>
+        </section>
+
+        <section class="block">
+          <div class="section-heading">记录</div>
+          <ul id="eventList" class="event-list"></ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="/js/posture.js"></script>
+</body>
+</html>

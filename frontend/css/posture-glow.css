@@ -1,0 +1,35 @@
+/* 坐姿光效与弹窗。光只出现在屏幕四周，向内淡出，不挡操作。 */
+.pg {
+  --pg-w: clamp(4.5rem, 15vmin, 11rem);
+  --pg-1: #E9B45C; --pg-2: #E08F6A; --pg-3: #F0D39A;
+  position: fixed; inset: 0; z-index: 100; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.2s ease-out;
+  -webkit-mask-image:
+    linear-gradient(to right, #000, rgba(0, 0, 0, .35) calc(var(--pg-w) * .35), transparent var(--pg-w), transparent calc(100% - var(--pg-w)), rgba(0, 0, 0, .35) calc(100% - var(--pg-w) * .35), #000),
+    linear-gradient(to bottom, #000, rgba(0, 0, 0, .35) calc(var(--pg-w) * .35), transparent var(--pg-w), transparent calc(100% - var(--pg-w)), rgba(0, 0, 0, .35) calc(100% - var(--pg-w) * .35), #000);
+  mask-image:
+    linear-gradient(to right, #000, rgba(0, 0, 0, .35) calc(var(--pg-w) * .35), transparent var(--pg-w), transparent calc(100% - var(--pg-w)), rgba(0, 0, 0, .35) calc(100% - var(--pg-w) * .35), #000),
+    linear-gradient(to bottom, #000, rgba(0, 0, 0, .35) calc(var(--pg-w) * .35), transparent var(--pg-w), transparent calc(100% - var(--pg-w)), rgba(0, 0, 0, .35) calc(100% - var(--pg-w) * .35), #000);
+}
+/* 色环比屏幕对角线大，旋转时四角始终有光。 */
+.pg::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax;
+  background: conic-gradient(var(--pg-1), var(--pg-2), var(--pg-3), var(--pg-1), var(--pg-2), var(--pg-3), var(--pg-1));
+  animation: pgTurn 14s linear infinite paused, pgBreathe 3.6s ease-in-out infinite paused;
+}
+.pg:not([data-level="off"]) { opacity: .8; transition-duration: .7s; }
+.pg:not([data-level="off"])::before { animation-play-state: running; }
+.pg[data-level="persistent"] { --pg-1: #D9705F; --pg-2: #C9584E; --pg-3: #EBA48C; opacity: 1; }
+.pg[data-level="persistent"]::before { animation-duration: 9s, 2.4s; }
+@keyframes pgTurn { to { transform: rotate(360deg); } }
+@keyframes pgBreathe { 50% { opacity: .6; } }
+
+.pg-pop {
+  position: fixed; z-index: 125; left: 50%; top: 50%; translate: -50% -50%; min-width: min(24rem, calc(100vw - 2.4rem)); padding: var(--s-5) var(--s-5) var(--s-4);
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-2); border-radius: var(--r-card); background: var(--pop); box-shadow: var(--lift); text-align: center; animation: pgIn .25s var(--ease);
+}
+.pg-pop strong { font-size: var(--t-2xl); font-weight: 600; line-height: 1.3; }
+.pg-pop span { color: var(--red); font-size: var(--t-lg); }
+.pg-ok { min-height: 3rem; margin-top: var(--s-3); padding: 0 2rem; border: 0; border-radius: var(--r-ctl); background: var(--sunken); color: var(--ink); font-weight: 600; }
+.pg-ok:hover { background: var(--rule); }
+@keyframes pgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media print { .pg, .pg-pop { display: none !important; } }

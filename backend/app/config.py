@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     camera_index: int = 0
     camera_width: int = 1920
     camera_height: int = 1080
+    camera_rotate: int = 90
     templates_dir: Path = ROOT / "data/templates"
     fixture_template: Path | None = None
     homework_mistakes_path: Path | None = None
@@ -24,7 +25,7 @@ class Settings(BaseSettings):
     hwr_model: str = "Qwen3.5-2B"
     hwr_api_key: SecretStr = SecretStr("")
     ocr_base_url: str = "http://127.0.0.1:8002/v1"
-    ocr_model: str = "PaddleOCR-VL-1.6"
+    ocr_model: str = "PaddleOCR-VL-1.8"
     freeform_ocr_enabled: bool = True
     freeform_only: bool = False  # True 时跳过整页模板匹配，强制走无模板整页 OCR（仍可用内置题库单题秒判）
     question_bank_enabled: bool = True  # True 时命中内置题库可本地秒判对错并向 LLM 传标准答案辅助流式讲解
@@ -85,10 +86,21 @@ class Settings(BaseSettings):
     companion_check_interval_s: float = Field(default=2.0, ge=0.2, le=60.0)
     companion_phone_confirm_hits: int = Field(default=2, ge=1, le=10)
     companion_alert_cooldown_s: float = Field(default=30.0, ge=0.0, le=600.0)
+    companion_posture_cooldown_s: float = Field(default=25.0, ge=0.0, le=600.0)
+    companion_posture_hold_seconds: float = Field(default=5.0, ge=0.5, le=60.0)
     companion_away_seconds: float = Field(default=45.0, ge=5.0, le=600.0)
     companion_idle_seconds: float = Field(default=180.0, ge=10.0, le=1800.0)
     phone_detector_backend: Literal["auto", "onnx", "local_vlm", "heuristic"] = "auto"
     phone_detector_onnx: Path | None = None
+    posture_backend: Literal["mediapipe", "rtmw3d"] = "rtmw3d"
+    posture_device: Literal["auto", "cuda", "cpu"] = "auto"
+    posture_models_dir: Path = ROOT / "models/mediapipe"
+    posture_pose_model: str = "pose_landmarker_heavy.task"
+    posture_face_model: str = "face_landmarker.task"
+    posture_rtmlib_dir: Path = ROOT / "models/rtmlib"
+    posture_rtmw3d_model: str = "rtmw3d-x-384x288.onnx"
+    posture_rtm_det_model: str = "yolox_tiny.onnx"
+    posture_max_width: int = Field(default=640, ge=320, le=1280)
     thermal_printer_device: str = ""  # 可选 ESC/POS 热敏打印机设备路径（空则自动回退浏览器小票打印）
     opencv_threads: int = 2
     max_upload_bytes: int = 20 * 1024 * 1024
